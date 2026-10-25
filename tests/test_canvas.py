@@ -1,0 +1,95 @@
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtTest import QTest
+
+from silhouette_studio_libre.canvas.line_type import LineType
+from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.shapes import RectShapeItem, set_item_local_rect
+from silhouette_studio_libre.canvas.svg_io import load_svg, save_svg
+from silhouette_studio_libre.canvas.view import CanvasView, Tool
+
+
+def _drag(view, start: QPoint, end: QPoint):
+    QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+    QTest.mouseMove(view.viewport(), pos=end)
+    QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+
+
+def test_drag_creates_rect(qapp):
+    scene = CanvasScene()
+    view = CanvasView(scene)
+    view.resize(400, 400)
+    view.set_tool(Tool.RECT)
+
+    _drag(view, QPoint(20, 20), QPoint(120, 80))
+
+    items = scene.shape_items()
+    assert len(items) == 1
+    assert isinstance(items[0], RectShapeItem)
+    assert items[0].line_type is LineType.CUT
+    # tool should snap back to select after one shape, matching a typical
+    # "draw one shape then edit it" workflow
+    assert view.tool is Tool.SELECT
+
+
+def test_line_type_assignment_on_selection(qapp):
+    scene = CanvasScene()
+    item = scene.add_rect(QRectF(0, 0, 50, 50), LineType.CUT)
+
+    item.setSelected(True)
+    scene.set_line_type_for_selection(LineType.SCORE)
+
+    assert item.line_type is LineType.SCORE
+
+
+def test_selection_handles_track_selected_item(qapp):
+    scene = CanvasScene()
+    view = CanvasView(scene)
+    view.resize(400, 400)
+
+    item = scene.add_rect(QRectF(10, 10, 50, 50), LineType.CUT)
+    item.setSelected(True)
+
+    controller = view.selection_controller
+    assert controller.target is item
+    assert set(controller._handles) == {"tl", "tm", "tr", "ml", "mr", "bl", "bm", "br"}
+    assert controller._handles["br"].scenePos() == QPointF(60, 60)
+
+    item.setPos(5, 5)
+    controller.refresh()
+    assert controller._handles["br"].scenePos() == QPointF(65, 65)
+
+
+def test_resize_helper_resizes_rect_and_path(qapp):
+    scene = CanvasScene()
+    rect_item = scene.add_rect(QRectF(10, 10, 50, 50), LineType.CUT)
+    set_item_local_rect(rect_item, QRectF(10, 10, 90, 80))
+    assert rect_item.rect().width() == 90
+    assert rect_item.rect().height() == 80
+
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    path.addRect(QRectF(0, 0, 10, 10))
+    path_item = scene.add_path(path, LineType.DRAW)
+    set_item_local_rect(path_item, QRectF(0, 0, 20, 5))
+    bounds = path_item.path().boundingRect()
+    assert round(bounds.width()) == 20
+    assert round(bounds.height()) == 5
+
+
+def test_svg_round_trip_preserves_line_type(qapp, tmp_path):
+    scene = CanvasScene()
+    scene.add_rect(QRectF(0, 0, 40, 40), LineType.CUT)
+    scene.add_ellipse(QRectF(60, 0, 30, 30), LineType.SCORE)
+
+    out_file = tmp_path / "project.svg"
+    save_svg(str(out_file), scene)
+    assert out_file.exists()
+
+    reloaded = CanvasScene()
+    load_svg(str(out_file), reloaded)
+    loaded_items = reloaded.shape_items()
+
+    assert len(loaded_items) == 2
+    loaded_line_types = sorted(item.line_type.value for item in loaded_items)
+    assert loaded_line_types == sorted([LineType.CUT.value, LineType.SCORE.value])

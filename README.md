@@ -17,7 +17,19 @@ dependency: no account, no online library, no telemetry.
 
 ## Status
 
-Early scaffolding.
+Vector canvas is working: draw/select/resize rectangles, ellipses and paths, tag each
+one with a line type (Cut/Score/Draw/No-cut), and save/load projects as SVG. Device
+support (actually driving a Cameo 4) is deferred until the hardware is available --
+see the plan for the current build order.
+
+## Development
+
+```sh
+python3 -m venv --system-site-packages .venv   # reuses the system PySide6 (pacman) install
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m silhouette_studio_libre     # run the app
+.venv/bin/python -m pytest tests/ -v            # run tests (headless via QT_QPA_PLATFORM=offscreen)
+```
 
 ## Device support
 

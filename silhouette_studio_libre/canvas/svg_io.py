@@ -1,0 +1,104 @@
+"""SVG is this project's native project format (see README: we deliberately
+avoid the undocumented, proprietary .studio3 format). Shapes round-trip via
+a custom `data-ssl-line-type` attribute rather than relying on stroke color,
+so loading a project back is lossless regardless of what color the user
+picked to view it.
+"""
+
+from pathlib import Path as FilePath
+
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QPainterPath
+from svgelements import SVG, Arc, Close, CubicBezier, Line, Move, Path as SvgElementsPath, QuadraticBezier
+
+from silhouette_studio_libre.canvas.line_type import LineType, SSL_LINE_TYPE_ATTR
+from silhouette_studio_libre.canvas.scene import CanvasScene
+
+
+def _qpainterpath_from_svgelements_path(path: SvgElementsPath) -> QPainterPath:
+    qpath = QPainterPath()
+    for segment in path:
+        if isinstance(segment, Move):
+            qpath.moveTo(segment.end.real, segment.end.imag)
+        elif isinstance(segment, Line):
+            qpath.lineTo(segment.end.real, segment.end.imag)
+        elif isinstance(segment, Close):
+            qpath.closeSubpath()
+        elif isinstance(segment, QuadraticBezier):
+            qpath.quadTo(segment.control.real, segment.control.imag, segment.end.real, segment.end.imag)
+        elif isinstance(segment, CubicBezier):
+            qpath.cubicTo(
+                segment.control1.real,
+                segment.control1.imag,
+                segment.control2.real,
+                segment.control2.imag,
+                segment.end.real,
+                segment.end.imag,
+            )
+        elif isinstance(segment, Arc):
+            # svgelements doesn't guarantee a cubic-curve decomposition across
+            # versions, so approximate with a short polyline -- fine for a
+            # cut outline, which only cares about the path it traces.
+            for t in (0.25, 0.5, 0.75, 1.0):
+                p = segment.point(t)
+                qpath.lineTo(p.real, p.imag)
+    return qpath
+
+
+def _qpainterpath_to_svg_d(path: QPainterPath) -> str:
+    parts = []
+    i = 0
+    count = path.elementCount()
+    while i < count:
+        el = path.elementAt(i)
+        if el.type == QPainterPath.ElementType.MoveToElement:
+            parts.append(f"M {el.x} {el.y}")
+            i += 1
+        elif el.type == QPainterPath.ElementType.LineToElement:
+            parts.append(f"L {el.x} {el.y}")
+            i += 1
+        elif el.type == QPainterPath.ElementType.CurveToElement:
+            c1, c2 = path.elementAt(i + 1), path.elementAt(i + 2)
+            parts.append(f"C {el.x} {el.y} {c1.x} {c1.y} {c2.x} {c2.y}")
+            i += 3
+        else:
+            i += 1
+    return " ".join(parts)
+
+
+def load_svg(file_path: str, scene: CanvasScene) -> None:
+    """Parse an SVG file and populate scene with shape items."""
+    svg = SVG.parse(file_path)
+    for element in svg.elements():
+        if not isinstance(element, SvgElementsPath):
+            continue
+        qpath = _qpainterpath_from_svgelements_path(element)
+        if qpath.isEmpty():
+            continue
+        raw_attrs = getattr(element, "values", {}) or {}
+        line_type_value = raw_attrs.get(SSL_LINE_TYPE_ATTR)
+        try:
+            line_type = LineType(line_type_value) if line_type_value else LineType.CUT
+        except ValueError:
+            line_type = LineType.CUT
+        scene.add_path(qpath, line_type)
+
+
+def save_svg(file_path: str, scene: CanvasScene) -> None:
+    """Write scene out as a plain SVG with our custom line-type attribute
+    on each element, so it re-opens losslessly and still opens fine (minus
+    the custom attribute, which other viewers just ignore) in any SVG
+    viewer.
+    """
+    bounds: QRectF = scene.itemsBoundingRect()
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" '
+        f'width="{bounds.width():.3f}" height="{bounds.height():.3f}" '
+        f'viewBox="{bounds.left():.3f} {bounds.top():.3f} {bounds.width():.3f} {bounds.height():.3f}">',
+    ]
+    for item in scene.shape_items():
+        d = _qpainterpath_to_svg_d(item.shape().translated(item.pos()))
+        lines.append(f'  <path d="{d}" fill="none" stroke="black" {SSL_LINE_TYPE_ATTR}="{item.line_type.value}" />')
+    lines.append("</svg>")
+    FilePath(file_path).write_text("\n".join(lines), encoding="utf-8")
