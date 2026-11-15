@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         add_tool_action("Rectangle", Tool.RECT)
         add_tool_action("Ellipse", Tool.ELLIPSE)
         add_tool_action("Path", Tool.PATH)
+        add_tool_action("Text", Tool.TEXT)
         select_action.setChecked(True)
 
         bar.addSeparator()

@@ -7,6 +7,8 @@ from PySide6.QtWidgets import QGraphicsView
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
+from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
+from silhouette_studio_libre.canvas.text_shape import build_text_path
 
 
 class Tool(Enum):
@@ -14,6 +16,7 @@ class Tool(Enum):
     RECT = "rect"
     ELLIPSE = "ellipse"
     PATH = "path"
+    TEXT = "text"
 
 
 class CanvasView(QGraphicsView):
@@ -54,6 +57,11 @@ class CanvasView(QGraphicsView):
         if self.tool is Tool.SELECT:
             super().mousePressEvent(event)
             self.selection_controller.refresh()
+            return
+
+        if self.tool is Tool.TEXT:
+            self._prompt_for_text(self.mapToScene(event.position().toPoint()))
+            event.accept()
             return
 
         self._draw_start = self.mapToScene(event.position().toPoint())
@@ -98,6 +106,25 @@ class CanvasView(QGraphicsView):
         self._draw_item = None
         self.set_tool(Tool.SELECT)
         event.accept()
+
+    # -- text: one-shot dialog, converted straight to a path -------------
+
+    def _prompt_for_text(self, scene_pos: QPointF) -> None:
+        result = TextInputDialog.get_text_and_font(self)
+        self.set_tool(Tool.SELECT)
+        if result is not None:
+            text, font = result
+            self.add_text_item(scene_pos, text, font)
+
+    def add_text_item(self, scene_pos: QPointF, text: str, font):
+        """Split out from _prompt_for_text so this can be driven directly
+        (tests, or any future non-dialog entry point) without going
+        through the modal QDialog."""
+        path = build_text_path(text, font, scene_pos)
+        item = self.scene().add_path(path, self.default_line_type)
+        self.scene().clearSelection()
+        item.setSelected(True)
+        return item
 
     # -- zoom -------------------------------------------------------------
 
