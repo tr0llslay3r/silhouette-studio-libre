@@ -125,6 +125,25 @@ def clone_shape_item(item):
     return clone
 
 
+def item_geometry_path(item) -> QPainterPath:
+    """The item's true outline as a path in scene coordinates.
+
+    Never use QGraphicsItem.shape() for this: for shape items it returns
+    the *stroked* pen outline (a 10x10 rect comes back as a 27-element
+    path padded by half the pen width), which is a hit-testing shape, not
+    the geometry the cutter should follow.
+    """
+    if isinstance(item, RectShapeItem):
+        path = QPainterPath()
+        path.addRect(item.rect())
+    elif isinstance(item, EllipseShapeItem):
+        path = QPainterPath()
+        path.addEllipse(item.rect())
+    else:
+        path = QPainterPath(item.path())
+    return item.sceneTransform().map(path)
+
+
 def scene_geometry_rect(item):
     """The item's true geometric bounds in scene coordinates, without the
     pen-width padding QGraphicsItem.sceneBoundingRect() adds. That padding

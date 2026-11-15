@@ -118,6 +118,44 @@ def test_svg_round_trip_preserves_line_type(qapp, tmp_path):
     assert loaded_line_types == sorted([LineType.CUT.value, LineType.SCORE.value])
 
 
+def test_svg_save_writes_true_geometry_not_pen_outline(qapp, tmp_path):
+    """Regression: save_svg used item.shape(), which is the stroked pen
+    outline (a 10x10 rect came out as a 27-element path padded by the half
+    pen width) -- i.e. doubled, offset cut contours on every save."""
+    scene = CanvasScene()
+    item = scene.add_rect(QRectF(10, 10, 30, 20), LineType.CUT)
+    item.setPos(5, 0)
+
+    out_file = tmp_path / "geometry.svg"
+    save_svg(str(out_file), scene)
+    reloaded = CanvasScene()
+    load_svg(str(out_file), reloaded)
+
+    path = reloaded.shape_items()[0].path()
+    assert path.boundingRect() == QRectF(15, 10, 30, 20)
+    assert path.elementCount() == 5  # moveTo + 4 lineTo, no stroke outline
+
+
+def test_svg_round_trip_keeps_holes_via_fill_rule(qapp, tmp_path):
+    from PySide6.QtGui import QPainterPath
+
+    ring = QPainterPath()
+    ring.setFillRule(Qt.FillRule.OddEvenFill)
+    ring.addRect(QRectF(0, 0, 40, 40))
+    ring.addRect(QRectF(10, 10, 20, 20))
+    scene = CanvasScene()
+    scene.add_path(ring, LineType.CUT)
+
+    out_file = tmp_path / "ring.svg"
+    save_svg(str(out_file), scene)
+    reloaded = CanvasScene()
+    load_svg(str(out_file), reloaded)
+
+    path = reloaded.shape_items()[0].path()
+    assert path.contains(QPointF(5, 5))
+    assert not path.contains(QPointF(20, 20))  # the hole is still a hole
+
+
 def test_lock_aspect_ratio_keeps_opposite_corner_fixed_br():
     start_rect = QRectF(0, 0, 100, 50)  # aspect 2:1
     dragged_rect = QRectF(0, 0, 150, 120)  # free resize: width x1.5, height x2.4
