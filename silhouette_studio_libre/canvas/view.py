@@ -170,7 +170,7 @@ class CanvasView(QGraphicsView):
             item.setSelected(True)
 
     def copy_selection(self) -> None:
-        selected = [item for item in self.scene().selectedItems() if hasattr(item, "line_type")]
+        selected = self.selected_shapes_bottom_to_top()
         if not selected:
             return
         self._clipboard = [clone_shape_item(item) for item in selected]
@@ -193,7 +193,7 @@ class CanvasView(QGraphicsView):
     def duplicate_selection(self) -> None:
         """Ctrl+D: clone the current selection in place, independent of
         whatever is (or isn't) on the clipboard."""
-        selected = [item for item in self.scene().selectedItems() if hasattr(item, "line_type")]
+        selected = self.selected_shapes_bottom_to_top()
         if not selected:
             return
         offset = QPointF(_DUPLICATE_OFFSET_MM, _DUPLICATE_OFFSET_MM)
@@ -205,6 +205,59 @@ class CanvasView(QGraphicsView):
             duplicates.append(clone)
         self._select_only(duplicates)
         self.history.record("Duplicate")
+
+    def delete_selection(self) -> None:
+        selected = self.selected_shapes_bottom_to_top()
+        if not selected:
+            return
+        for item in selected:
+            self.scene().removeItem(item)
+        self.history.record("Delete")
+
+    # -- stacking order ---------------------------------------------------
+    #
+    # Every shape keeps zValue 1; stacking is purely insertion order. So
+    # reordering means re-inserting the shapes in the new order, which also
+    # keeps newly drawn shapes landing on top -- with z-values, a new z=1
+    # shape would end up underneath anything ever raised above it.
+
+    def bring_to_front(self) -> None:
+        order = self.shapes_bottom_to_top()
+        selected = [item for item in order if item.isSelected()]
+        self._restack([item for item in order if not item.isSelected()] + selected)
+
+    def send_to_back(self) -> None:
+        order = self.shapes_bottom_to_top()
+        selected = [item for item in order if item.isSelected()]
+        self._restack(selected + [item for item in order if not item.isSelected()])
+
+    def bring_forward(self) -> None:
+        order = self.shapes_bottom_to_top()
+        for i in range(len(order) - 2, -1, -1):
+            if order[i].isSelected() and not order[i + 1].isSelected():
+                order[i], order[i + 1] = order[i + 1], order[i]
+        self._restack(order)
+
+    def send_backward(self) -> None:
+        order = self.shapes_bottom_to_top()
+        for i in range(1, len(order)):
+            if order[i].isSelected() and not order[i - 1].isSelected():
+                order[i], order[i - 1] = order[i - 1], order[i]
+        self._restack(order)
+
+    def shapes_bottom_to_top(self) -> list:
+        return list(reversed(self.scene().shape_items()))
+
+    def _restack(self, new_bottom_to_top: list) -> None:
+        if new_bottom_to_top == self.shapes_bottom_to_top():
+            return
+        selected = [item for item in new_bottom_to_top if item.isSelected()]
+        for item in new_bottom_to_top:
+            self.scene().removeItem(item)
+        for item in new_bottom_to_top:
+            self.scene().addItem(item)
+        self._select_only(selected)
+        self.history.record("Arrange")
 
     # -- combining shapes (weld / subtract / intersect / exclude) ----------
 

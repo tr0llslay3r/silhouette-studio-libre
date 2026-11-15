@@ -1,3 +1,5 @@
+import os
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
@@ -9,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QToolBar,
     QVBoxLayout,
@@ -50,12 +53,14 @@ class MainWindow(QMainWindow):
         self._build_materials_dock()
         self._build_menu()
         self._build_edit_menu()
+        self._build_object_menu()
         self._build_shapes_menu()
 
         # Syncs the scene rect to the media dock's initial selection (a
         # mat preset by default), which also matches the scene's own
         # built-in default mat -- single source of truth from here on.
         self._apply_media()
+        self._mark_saved()
 
         # Deferred to after the window is actually shown/sized, since
         # fitInView needs the viewport's final size to compute the zoom.
@@ -198,6 +203,7 @@ class MainWindow(QMainWindow):
 
     def _on_material_color_changed(self, color) -> None:
         self.scene.mat.set_material_color(color)
+        self._update_window_title()
 
     def _on_media_type_changed(self, index: int) -> None:
         self.media_stack.setCurrentIndex(index)
@@ -217,6 +223,7 @@ class MainWindow(QMainWindow):
         margin = 150
         self.scene.setSceneRect(-margin, -margin, width + 2 * margin, height + 2 * margin)
         self.view.fit_mat()
+        self._update_window_title()
 
     def _sync_media_controls_from_scene(self) -> None:
         """After opening a project, make the dock reflect whatever page
@@ -283,22 +290,68 @@ class MainWindow(QMainWindow):
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("File")
 
-        new_action = QAction("New", self)
-        new_action.triggered.connect(self._on_new)
-        menu.addAction(new_action)
+        def add(label: str, shortcut, slot) -> None:
+            action = QAction(label, self)
+            action.setShortcut(shortcut)
+            action.triggered.connect(slot)
+            menu.addAction(action)
 
-        open_action = QAction("Open...", self)
-        open_action.triggered.connect(self._on_open)
-        menu.addAction(open_action)
-
-        save_action = QAction("Save As...", self)
-        save_action.triggered.connect(self._on_save_as)
-        menu.addAction(save_action)
-
+        add("New", QKeySequence.StandardKey.New, self._on_new)
+        add("Open...", QKeySequence.StandardKey.Open, self._on_open)
+        add("Save", QKeySequence.StandardKey.Save, self._save)
+        add("Save As...", QKeySequence("Ctrl+Shift+S"), self._save_as)
         menu.addSeparator()
-        quit_action = QAction("Quit", self)
-        quit_action.triggered.connect(self.close)
-        menu.addAction(quit_action)
+        add("Quit", QKeySequence.StandardKey.Quit, self.close)
+
+        self.view.history.stack.cleanChanged.connect(self._update_window_title)
+
+    # -- unsaved changes ----------------------------------------------------
+    #
+    # Shape edits are tracked by the undo stack's clean state (undoing back
+    # to the saved state counts as unmodified again). Page settings aren't
+    # on the undo stack, so they're compared against what was last saved.
+
+    def _page_state(self) -> tuple:
+        return (self.scene.mat.size_mm(), self.scene.mat.material_color().rgba())
+
+    def is_modified(self) -> bool:
+        return not self.view.history.stack.isClean() or self._page_state() != self._saved_page_state
+
+    def _mark_saved(self) -> None:
+        self.view.history.stack.setClean()
+        self._saved_page_state = self._page_state()
+        self._update_window_title()
+
+    def _update_window_title(self) -> None:
+        if not hasattr(self, "_saved_page_state"):
+            return  # still constructing; __init__ marks the initial state saved
+        name = os.path.basename(self.current_file_path) if self.current_file_path else "Untitled"
+        self.setWindowTitle(f"{name}[*] — Silhouette Studio Libre")
+        self.setWindowModified(self.is_modified())
+
+    def _ask_save_changes(self) -> QMessageBox.StandardButton:
+        return QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "This project has unsaved changes. Save them first?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+
+    def _confirm_discard_changes(self) -> bool:
+        """True if it's fine to throw away the current project now."""
+        if not self.is_modified():
+            return True
+        answer = self._ask_save_changes()
+        if answer == QMessageBox.StandardButton.Save:
+            return self._save()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def closeEvent(self, event) -> None:
+        if self._confirm_discard_changes():
+            event.accept()
+        else:
+            event.ignore()
 
     # -- menu: copy/paste/duplicate ------------------------------------------
 
@@ -328,6 +381,28 @@ class MainWindow(QMainWindow):
         duplicate_action.setShortcut(QKeySequence("Ctrl+D"))
         duplicate_action.triggered.connect(self.view.duplicate_selection)
         menu.addAction(duplicate_action)
+
+        delete_action = QAction("Delete", self)
+        delete_action.setShortcuts([QKeySequence(QKeySequence.StandardKey.Delete), QKeySequence(Qt.Key.Key_Backspace)])
+        delete_action.triggered.connect(self.view.delete_selection)
+        menu.addAction(delete_action)
+
+    # -- menu: object stacking order ------------------------------------------
+
+    def _build_object_menu(self) -> None:
+        menu = self.menuBar().addMenu("Object")
+        # Inkscape's keys: layout-independent, unlike Ctrl+[ / Ctrl+], which
+        # need AltGr on a German keyboard.
+        for label, key, slot in (
+            ("Bring to Front", Qt.Key.Key_Home, self.view.bring_to_front),
+            ("Bring Forward", Qt.Key.Key_PageUp, self.view.bring_forward),
+            ("Send Backward", Qt.Key.Key_PageDown, self.view.send_backward),
+            ("Send to Back", Qt.Key.Key_End, self.view.send_to_back),
+        ):
+            action = QAction(label, self)
+            action.setShortcut(QKeySequence(key))
+            action.triggered.connect(slot)
+            menu.addAction(action)
 
     # -- menu + toolbar: combining shapes ---------------------------------
 
@@ -383,22 +458,41 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{label}: open paths were treated as closed. Ctrl+Z to undo.", 5000)
 
     def _on_new(self) -> None:
+        if not self._confirm_discard_changes():
+            return
         self.scene.clear_shapes()
         self.current_file_path = None
         self.view.history.reset()
+        self._mark_saved()
 
     def _on_open(self) -> None:
+        if not self._confirm_discard_changes():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Open project", "", "SVG files (*.svg)")
         if path:
             open_project(path, self.scene)
             self.current_file_path = path
             self._sync_media_controls_from_scene()
             self.view.history.reset()
+            self._mark_saved()
 
-    def _on_save_as(self) -> None:
+    def _save(self) -> bool:
+        if not self.current_file_path:
+            return self._save_as()
+        return self._write_project(self.current_file_path)
+
+    def _save_as(self) -> bool:
         path, _ = QFileDialog.getSaveFileName(
             self, "Save project", self.current_file_path or f"untitled{PROJECT_EXTENSION}", "SVG files (*.svg)"
         )
-        if path:
+        return bool(path) and self._write_project(path)
+
+    def _write_project(self, path: str) -> bool:
+        try:
             save_project(path, self.scene)
-            self.current_file_path = path
+        except OSError as error:
+            QMessageBox.critical(self, "Save failed", f"Could not save {path}:\n{error}")
+            return False
+        self.current_file_path = path
+        self._mark_saved()
+        return True

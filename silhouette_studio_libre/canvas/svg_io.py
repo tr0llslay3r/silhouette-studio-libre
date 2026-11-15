@@ -159,7 +159,9 @@ def save_svg(file_path: str, scene: CanvasScene) -> None:
         f'viewBox="{bounds.left():.3f} {bounds.top():.3f} {bounds.width():.3f} {bounds.height():.3f}" '
         f'{SSL_MATERIAL_COLOR_ATTR}="{scene.mat.material_color().name()}">',
     ]
-    for item in scene.shape_items():
+    # Bottom-most first: SVG paints in document order, and load_svg adds
+    # shapes in document order, so this keeps stacking intact on reload.
+    for item in reversed(scene.shape_items()):
         geometry = item_geometry_path(item)
         d = _qpainterpath_to_svg_d(geometry)
         fill_rule = _SVG_FILL_RULES[geometry.fillRule()]

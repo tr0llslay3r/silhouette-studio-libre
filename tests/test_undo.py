@@ -1,6 +1,7 @@
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMessageBox
 
 from silhouette_studio_libre.app.main_window import MainWindow
 from silhouette_studio_libre.canvas.line_type import LineType
@@ -113,6 +114,7 @@ def test_new_project_clears_history(qapp):
     window = MainWindow()
     window.scene.add_rect(QRectF(0, 0, 10, 10), LineType.CUT)
     window.view.history.record("Add shape")
+    window._ask_save_changes = lambda: QMessageBox.StandardButton.Discard
 
     window._on_new()
 
