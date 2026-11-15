@@ -11,6 +11,7 @@ from silhouette_studio_libre.canvas.boolean_ops import (
     combine,
     fragment,
     has_open_subpath,
+    offset_paths,
 )
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
@@ -18,6 +19,7 @@ from silhouette_studio_libre.canvas.selection_handles import SelectionHandleCont
 from silhouette_studio_libre.canvas.shapes import (
     DEFAULT_FILL_COLOR,
     DEFAULT_LINE_COLOR,
+    PathShapeItem,
     clone_shapes,
     item_geometry_path,
     new_group_id,
@@ -441,6 +443,32 @@ class CanvasView(QGraphicsView):
         self._select_only(new_items)
         self.history.record("Fragment")
         return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
+
+    def add_offset(self, distance: float, round_corners: bool = True):
+        """Add one new shape outlining the selection offset by distance mm
+        (positive = outward, negative = inward). The originals stay. An
+        outward offset goes directly beneath the selection (a border or
+        backing layer), an inward one directly above it.
+
+        Returns the new shape, or None if nothing is left (an inward
+        offset larger than the shape).
+        """
+        items = self.selected_shapes_bottom_to_top()
+        if not items or distance == 0:
+            return None
+        outline = offset_paths([item_geometry_path(item) for item in items], distance, round_corners)
+        if outline.isEmpty():
+            return None
+
+        offset_item = PathShapeItem(outline, self.default_line_type, **self._default_color_kwargs())
+        order = self.shapes_bottom_to_top()
+        if distance > 0:
+            order.insert(order.index(items[0]), offset_item)
+        else:
+            order.insert(order.index(items[-1]) + 1, offset_item)
+        self._reinsert(order, [offset_item])
+        self.history.record("Offset")
+        return offset_item
 
     # -- zoom -------------------------------------------------------------
 

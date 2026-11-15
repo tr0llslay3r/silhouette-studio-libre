@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QPainterPath, QPainterPathStroker, QPolygonF
 
 # Fragments thinner than this are float noise from the curve flattening
 # along shared edges, not real pieces anyone would want to cut.
@@ -167,6 +167,38 @@ def _rings(path: QPainterPath) -> list[QPainterPath]:
 def _shoelace(polygon: QPolygonF) -> float:
     points = [polygon[k] for k in range(polygon.size())]
     return 0.5 * sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(points, points[1:] + points[:1]))
+
+
+def offset_paths(paths: list[QPainterPath], distance: float, round_corners: bool = True) -> QPainterPath:
+    """One outline offset by distance mm around all paths together:
+    positive grows (e.g. a sticker border), negative shrinks.
+
+    Closed shapes are welded first and then offset, which is what you want
+    for shrinking: two overlapping shapes shrink as their combined outline,
+    not each on its own. Open paths (freehand strokes) have no area to
+    grow from -- they get a band around the line instead of being closed
+    implicitly, and contribute nothing to an inward offset.
+    """
+    stroker = QPainterPathStroker()
+    stroker.setWidth(2 * abs(distance))
+    stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin if round_corners else Qt.PenJoinStyle.MiterJoin)
+    stroker.setCapStyle(Qt.PenCapStyle.RoundCap if round_corners else Qt.PenCapStyle.SquareCap)
+    stroker.setMiterLimit(4.0)  # keeps fairly sharp corners sharp; only very acute ones get beveled
+
+    closed = [path for path in paths if not has_open_subpath(path)]
+    open_paths = [path for path in paths if has_open_subpath(path)]
+
+    result = QPainterPath()
+    if closed:
+        welded = closed[0]
+        for path in closed[1:]:
+            welded = welded.united(path)
+        band = stroker.createStroke(welded)
+        result = welded.united(band) if distance > 0 else welded.subtracted(band)
+    if distance > 0:
+        for path in open_paths:
+            result = result.united(stroker.createStroke(path))
+    return result.simplified()
 
 
 def has_open_subpath(path: QPainterPath, tolerance: float = 1e-6) -> bool:

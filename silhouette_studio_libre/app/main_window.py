@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from silhouette_studio_libre.app.color_button import ColorButton
+from silhouette_studio_libre.app.offset_dialog import OffsetDialog
 from silhouette_studio_libre.canvas.boolean_ops import BOOLEAN_OP_LABELS, BooleanOp
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
 from silhouette_studio_libre.canvas.mat import (
@@ -565,13 +566,32 @@ class MainWindow(QMainWindow):
         menu.addAction(self.fragment_action)
         bar.addAction(self.fragment_action)
 
+        menu.addSeparator()
+        bar.addSeparator()
+        self.offset_action = QAction("Offset...", self)
+        offset_tip = "Add an outline around (or inside) the selection, e.g. a sticker border"
+        self.offset_action.setToolTip(offset_tip)
+        self.offset_action.setStatusTip(offset_tip)
+        self.offset_action.triggered.connect(self._on_offset)
+        menu.addAction(self.offset_action)
+        bar.addAction(self.offset_action)
+
         self.scene.selectionChanged.connect(self._update_boolean_actions)
         self._update_boolean_actions()
 
     def _update_boolean_actions(self) -> None:
-        enabled = len(self.view.selected_shapes_bottom_to_top()) >= 2
+        count = len(self.view.selected_shapes_bottom_to_top())
         for action in [*self.boolean_actions.values(), self.fragment_action]:
-            action.setEnabled(enabled)
+            action.setEnabled(count >= 2)
+        self.offset_action.setEnabled(count >= 1)
+
+    def _on_offset(self) -> None:
+        result = OffsetDialog.get_offset(self)
+        if result is None:
+            return
+        distance, round_corners = result
+        if self.view.add_offset(distance, round_corners) is None:
+            self.statusBar().showMessage("Offset: nothing left -- the inward distance is larger than the shape.", 5000)
 
     def _on_boolean(self, op: BooleanOp) -> None:
         self._report_outcome(BOOLEAN_OP_LABELS[op], self.view.apply_boolean(op))
