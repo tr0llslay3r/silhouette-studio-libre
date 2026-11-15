@@ -1,3 +1,4 @@
+import pytest
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtTest import QTest
 
@@ -267,3 +268,53 @@ def test_multi_selection_resizes_as_a_group(qapp):
     # item_b's offset from the group origin (100) scales too, so it moves
     # apart from item_a as well as growing
     assert item_b.rect() == QRectF(200, 0, 100, 100)
+
+
+def test_freehand_stroke_starts_at_the_press_point(qapp):
+    """Regression: Qt drops a path that is only a moveTo, so a stroke read
+    back from the item after the first move started at (0, 0)."""
+    scene = CanvasScene()
+    scene.setSceneRect(-50, -50, 400, 400)
+    view = CanvasView(scene)
+    view.resize(400, 400)
+    view.set_tool(Tool.PATH)
+
+    viewport = view.viewport()
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=QPoint(100, 100))
+    QTest.mouseMove(viewport, pos=QPoint(140, 120))
+    QTest.mouseMove(viewport, pos=QPoint(180, 160))
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=QPoint(180, 160))
+
+    (item,) = scene.shape_items()
+    path = item.path()
+    start = view.mapToScene(QPoint(100, 100))
+    first = path.elementAt(0)
+    assert first.isMoveTo()
+    assert abs(first.x - start.x()) < 1e-6 and abs(first.y - start.y()) < 1e-6
+    assert path.elementCount() == 3
+    # Nothing anywhere near the scene origin.
+    assert not item.sceneBoundingRect().contains(QPointF(0, 0))
+
+
+def test_middle_mouse_drag_pans_the_view(qapp):
+    scene = CanvasScene()
+    scene.setSceneRect(-1000, -1000, 2000, 2000)
+    view = CanvasView(scene)
+    view.resize(400, 400)
+    view.show()
+    for tool in (Tool.SELECT, Tool.RECT):
+        view.set_tool(tool)
+        before = view.mapToScene(view.viewport().rect().center())
+
+        viewport = view.viewport()
+        QTest.mousePress(viewport, Qt.MouseButton.MiddleButton, pos=QPoint(200, 200))
+        # QTest.mouseMove doesn't carry the held button; the view doesn't need it.
+        QTest.mouseMove(viewport, pos=QPoint(150, 170))
+        QTest.mouseRelease(viewport, Qt.MouseButton.MiddleButton, pos=QPoint(150, 170))
+
+        after = view.mapToScene(view.viewport().rect().center())
+        # Content follows the mouse: dragging left/up moves the view right/down.
+        assert after.x() - before.x() == pytest.approx(50, abs=2)
+        assert after.y() - before.y() == pytest.approx(30, abs=2)
+        assert scene.shape_items() == []  # panning never draws
+        assert view.tool is tool

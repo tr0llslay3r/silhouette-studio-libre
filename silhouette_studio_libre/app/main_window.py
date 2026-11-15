@@ -252,7 +252,9 @@ class MainWindow(QMainWindow):
 
         self.scene.mat.set_size_mm(width, height)
         self.scene.mat.set_title(title)
-        margin = 150
+        # Generous room around the media, so it can be panned (middle mouse)
+        # well off-center even when zoomed out to fit.
+        margin = max(width, height)
         self.scene.setSceneRect(-margin, -margin, width + 2 * margin, height + 2 * margin)
         self.view.fit_mat()
         self._update_window_title()

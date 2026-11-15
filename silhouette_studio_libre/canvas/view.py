@@ -99,6 +99,12 @@ class CanvasView(QGraphicsView):
         self.node_tool = NodeEditTool(self)
         self._draw_start: QPointF | None = None
         self._draw_item = None
+        # The freehand stroke being drawn. Kept here rather than read back
+        # from the item: Qt drops a path that is only a moveTo, so the
+        # item's path() of a fresh stroke comes back empty and the next
+        # lineTo would start at (0, 0).
+        self._freehand_path: QPainterPath | None = None
+        self._pan_last: QPointF | None = None
         self._clipboard: list = []
         self._paste_count = 0
         self._bezier_nodes: list[BezierNode] = []
@@ -134,6 +140,11 @@ class CanvasView(QGraphicsView):
     # -- shape creation -------------------------------------------------
 
     def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._start_pan(event.position())
+            event.accept()
+            return
+
         if self.tool is Tool.SELECT:
             # Shift-click / Shift-rubber-band should add to the selection, as
             # in most design tools. Qt already does exactly that for Ctrl, so
@@ -171,8 +182,8 @@ class CanvasView(QGraphicsView):
                 QRectF(self._draw_start, self._draw_start), self.default_line_type, **colors
             )
         elif self.tool is Tool.PATH:
-            path = QPainterPath(self._draw_start)
-            self._draw_item = self.scene().add_path(path, self.default_line_type, **colors)
+            self._freehand_path = QPainterPath(self._draw_start)
+            self._draw_item = self.scene().add_path(self._freehand_path, self.default_line_type, **colors)
         event.accept()
 
     def _as_selection_gesture(self, event):
@@ -209,6 +220,11 @@ class CanvasView(QGraphicsView):
         return {"line_color": self.default_line_color, "fill_color": self.default_fill_color}
 
     def mouseMoveEvent(self, event):
+        if self._pan_last is not None:
+            self._pan_to(event.position())
+            event.accept()
+            return
+
         if self.tool is Tool.SELECT:
             super().mouseMoveEvent(self._as_selection_gesture(event))
             self.selection_controller.refresh()
@@ -229,13 +245,21 @@ class CanvasView(QGraphicsView):
         pos = self.mapToScene(event.position().toPoint())
         if self.tool in (Tool.RECT, Tool.ELLIPSE):
             self._draw_item.setRect(QRectF(self._draw_start, pos).normalized())
-        elif self.tool is Tool.PATH:
-            path = self._draw_item.path()
-            path.lineTo(pos)
-            self._draw_item.setPath(path)
+        elif self.tool is Tool.PATH and self._freehand_path is not None:
+            self._freehand_path.lineTo(pos)
+            self._draw_item.setPath(self._freehand_path)
         event.accept()
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._end_pan()
+            event.accept()
+            return
+        if self._pan_last is not None:
+            # Another button let go mid-pan: not the end of a draw gesture.
+            event.accept()
+            return
+
         if self.tool is Tool.SELECT:
             super().mouseReleaseEvent(self._as_selection_gesture(event))
             self._shift_extends_selection = False
@@ -261,6 +285,7 @@ class CanvasView(QGraphicsView):
             self._draw_item.setSelected(True)
         self._draw_start = None
         self._draw_item = None
+        self._freehand_path = None
         self.set_tool(Tool.SELECT)
         self.history.record("Add shape")
         event.accept()
@@ -736,6 +761,23 @@ class CanvasView(QGraphicsView):
         self._reinsert(order, [offset_item])
         self.history.record("Offset")
         return offset_item
+
+    # -- pan (middle mouse button) ------------------------------------------
+
+    def _start_pan(self, pos: QPointF) -> None:
+        self._pan_last = QPointF(pos)
+        self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def _pan_to(self, pos: QPointF) -> None:
+        delta = pos - self._pan_last
+        self._pan_last = QPointF(pos)
+        horizontal, vertical = self.horizontalScrollBar(), self.verticalScrollBar()
+        horizontal.setValue(horizontal.value() - round(delta.x()))
+        vertical.setValue(vertical.value() - round(delta.y()))
+
+    def _end_pan(self) -> None:
+        self._pan_last = None
+        self.viewport().unsetCursor()
 
     # -- zoom -------------------------------------------------------------
 
