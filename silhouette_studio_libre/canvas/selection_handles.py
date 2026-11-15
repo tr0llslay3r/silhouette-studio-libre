@@ -2,7 +2,11 @@
 
 Eight small squares (corners + edge midpoints) that stay a constant pixel
 size regardless of zoom (ItemIgnoresTransformations) and, when dragged,
-resize the single selected shape item by remapping its bounding box.
+resize the selected shape item(s) by remapping their bounding box. A
+single selected item is just the one-item case of the general
+multi-selection logic below: the handles always frame the union bounding
+box of the whole selection, and a drag rescales every selected item's
+position and size proportionally within that box.
 """
 
 from PySide6.QtCore import QRectF, Qt
@@ -45,6 +49,28 @@ def _lock_aspect_ratio(rect: QRectF, start_rect: QRectF, fx: float, fy: float) -
     return QRectF(left, top, right - left, bottom - top)
 
 
+def _group_scene_rect(items) -> QRectF:
+    """Union bounding rect, in scene coordinates, of several items' true
+    (pen-width-excluding) geometry."""
+    rect = scene_geometry_rect(items[0])
+    for item in items[1:]:
+        rect = rect.united(scene_geometry_rect(item))
+    return rect
+
+
+def _scale_rect_into_group(old_item_rect: QRectF, old_group_rect: QRectF, new_group_rect: QRectF) -> QRectF:
+    """Map one item's rect from the old group bounding box into the new
+    one: both its size and its position within the group scale together.
+    This is what "resize a multi-selection as a group" means -- items
+    don't just grow in place, they also move apart/together.
+    """
+    sx = new_group_rect.width() / old_group_rect.width() if old_group_rect.width() else 1.0
+    sy = new_group_rect.height() / old_group_rect.height() if old_group_rect.height() else 1.0
+    left = new_group_rect.left() + (old_item_rect.left() - old_group_rect.left()) * sx
+    top = new_group_rect.top() + (old_item_rect.top() - old_group_rect.top()) * sy
+    return QRectF(left, top, old_item_rect.width() * sx, old_item_rect.height() * sy)
+
+
 class _ResizeHandle(QGraphicsRectItem):
     def __init__(self, controller: "SelectionHandleController", anchor: str):
         super().__init__(-_HANDLE_SIZE / 2, -_HANDLE_SIZE / 2, _HANDLE_SIZE, _HANDLE_SIZE)
@@ -55,19 +81,20 @@ class _ResizeHandle(QGraphicsRectItem):
         self.setPen(QPen(Qt.GlobalColor.white))
         self.setZValue(1000)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
-        self._drag_start_scene_rect: QRectF | None = None
+        self._drag_start_group_rect: QRectF | None = None
+        self._drag_start_item_rects: dict = {}
 
     def mousePressEvent(self, event):
-        item = self._controller.target
-        if item is not None:
-            self._drag_start_scene_rect = scene_geometry_rect(item)
+        items = self._controller.targets
+        if items:
+            self._drag_start_group_rect = _group_scene_rect(items)
+            self._drag_start_item_rects = {item: scene_geometry_rect(item) for item in items}
         event.accept()
 
     def mouseMoveEvent(self, event):
-        item = self._controller.target
-        if item is None or self._drag_start_scene_rect is None:
+        if not self._controller.targets or self._drag_start_group_rect is None:
             return
-        rect = QRectF(self._drag_start_scene_rect)
+        rect = QRectF(self._drag_start_group_rect)
         pos = event.scenePos()
         fx, fy = _ANCHORS[self.anchor]
         if fx == 0.0:
@@ -82,39 +109,43 @@ class _ResizeHandle(QGraphicsRectItem):
 
         is_corner = fx != 0.5 and fy != 0.5
         if is_corner and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            rect = _lock_aspect_ratio(rect, self._drag_start_scene_rect, fx, fy)
+            rect = _lock_aspect_ratio(rect, self._drag_start_group_rect, fx, fy)
 
         if rect.width() < 2 or rect.height() < 2:
             return
-        top_left_local = item.mapFromScene(rect.topLeft())
-        bottom_right_local = item.mapFromScene(rect.bottomRight())
-        set_item_local_rect(item, QRectF(top_left_local, bottom_right_local).normalized())
+
+        for item, old_item_rect in self._drag_start_item_rects.items():
+            new_item_rect = _scale_rect_into_group(old_item_rect, self._drag_start_group_rect, rect)
+            top_left_local = item.mapFromScene(new_item_rect.topLeft())
+            bottom_right_local = item.mapFromScene(new_item_rect.bottomRight())
+            set_item_local_rect(item, QRectF(top_left_local, bottom_right_local).normalized())
         self._controller.refresh()
         event.accept()
 
     def mouseReleaseEvent(self, event):
-        self._drag_start_scene_rect = None
+        self._drag_start_group_rect = None
+        self._drag_start_item_rects = {}
         event.accept()
 
 
 class SelectionHandleController:
-    """Owns the 8 handle items for whichever single item is selected."""
+    """Owns the 8 handle items for the current selection -- one item, or a
+    multi-selection resized together as a group."""
 
     def __init__(self, scene):
         self.scene = scene
-        self.target = None
+        self.targets: list = []
         self._handles: dict[str, _ResizeHandle] = {}
         scene.selectionChanged.connect(self._on_selection_changed)
 
     def _on_selection_changed(self) -> None:
-        selected = self.scene.selectedItems()
-        new_target = selected[0] if len(selected) == 1 else None
-        if new_target is self.target:
+        new_targets = self.scene.selectedItems()
+        if set(new_targets) == set(self.targets):
             self.refresh()
             return
         self._clear_handles()
-        self.target = new_target
-        if self.target is not None:
+        self.targets = new_targets
+        if self.targets:
             for anchor in _ANCHORS:
                 handle = _ResizeHandle(self, anchor)
                 self.scene.addItem(handle)
@@ -127,15 +158,16 @@ class SelectionHandleController:
         self._handles.clear()
 
     def refresh(self) -> None:
-        """Re-sync handle positions to the target's current bounding box.
+        """Re-sync handle positions to the selection's current union
+        bounding box.
 
-        Called after any resize drag, and should also be called by the view
-        after a plain item move, since moving an item doesn't go through
-        this controller.
+        Called after any resize drag, and should also be called by the
+        view after a plain item move, since moving an item doesn't go
+        through this controller.
         """
-        if self.target is None:
+        if not self.targets:
             return
-        rect = scene_geometry_rect(self.target)
+        rect = _group_scene_rect(self.targets)
         for anchor, handle in self._handles.items():
             fx, fy = _ANCHORS[anchor]
             handle.setPos(rect.left() + fx * rect.width(), rect.top() + fy * rect.height())

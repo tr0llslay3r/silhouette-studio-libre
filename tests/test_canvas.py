@@ -73,7 +73,7 @@ def test_selection_handles_track_selected_item(qapp):
     item.setSelected(True)
 
     controller = view.selection_controller
-    assert controller.target is item
+    assert controller.targets == [item]
     assert set(controller._handles) == {"tl", "tm", "tr", "ml", "mr", "bl", "bm", "br"}
     assert controller._handles["br"].scenePos() == QPointF(60, 60)
 
@@ -202,3 +202,30 @@ def test_unmodified_drag_on_corner_handle_ignores_aspect_ratio(qapp):
 
     assert item.rect().width() == 150
     assert item.rect().height() == 120
+
+
+def test_multi_selection_resizes_as_a_group(qapp):
+    scene = CanvasScene()
+    view = CanvasView(scene)
+    view.resize(400, 400)
+
+    item_a = scene.add_rect(QRectF(0, 0, 50, 50), LineType.CUT)
+    item_b = scene.add_rect(QRectF(100, 0, 50, 50), LineType.CUT)
+    item_a.setSelected(True)
+    item_b.setSelected(True)
+
+    controller = view.selection_controller
+    assert set(controller.targets) == {item_a, item_b}
+    # group bbox spans both: (0,0) to (150,50)
+    assert controller._handles["br"].scenePos() == QPointF(150, 50)
+
+    handle = controller._handles["br"]
+    handle.mousePressEvent(_FakeMouseEvent(handle.scenePos()))
+    # double the group's size from the top-left anchor
+    handle.mouseMoveEvent(_FakeMouseEvent(QPointF(300, 100)))
+
+    # item_a sits at the group's origin -> just scales in place
+    assert item_a.rect() == QRectF(0, 0, 100, 100)
+    # item_b's offset from the group origin (100) scales too, so it moves
+    # apart from item_a as well as growing
+    assert item_b.rect() == QRectF(200, 0, 100, 100)
