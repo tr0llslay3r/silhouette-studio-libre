@@ -1,7 +1,7 @@
 from enum import Enum
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainterPath
+from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QGraphicsView
 
 from silhouette_studio_libre.canvas.line_type import LineType
@@ -25,13 +25,22 @@ class CanvasView(QGraphicsView):
 
     def __init__(self, scene: CanvasScene, parent=None):
         super().__init__(scene, parent)
-        self.setRenderHints(self.renderHints())
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.tool = Tool.SELECT
         self.default_line_type = LineType.CUT
         self.selection_controller = SelectionHandleController(scene)
         self._draw_start: QPointF | None = None
         self._draw_item = None
+
+    def fit_mat(self) -> None:
+        """Frame the whole mat in the viewport, with a little breathing
+        room, instead of opening zoomed into an arbitrary corner of the
+        scene."""
+        mat = self.scene().mat
+        width, height = mat.size_mm()
+        padding = max(width, height) * 0.05
+        self.fitInView(QRectF(-padding, -padding, width + 2 * padding, height + 2 * padding), Qt.AspectRatioMode.KeepAspectRatio)
 
     def set_tool(self, tool: Tool) -> None:
         self.tool = tool

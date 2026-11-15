@@ -8,7 +8,7 @@ PROJECT_EXTENSION = ".svg"
 
 
 def open_project(file_path: str, scene: CanvasScene) -> None:
-    scene.clear()
+    scene.clear_shapes()
     load_svg(file_path, scene)
 
 

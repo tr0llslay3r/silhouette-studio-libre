@@ -14,6 +14,28 @@ def _drag(view, start: QPoint, end: QPoint):
     QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
 
 
+def test_mat_is_present_and_excluded_from_shapes(qapp):
+    from silhouette_studio_libre.canvas.mat import DEFAULT_MAT_SIZE_MM
+
+    scene = CanvasScene()
+    assert scene.mat.size_mm() == DEFAULT_MAT_SIZE_MM
+    assert scene.mat not in scene.shape_items()
+
+    scene.add_rect(QRectF(0, 0, 10, 10), LineType.CUT)
+    assert len(scene.shape_items()) == 1
+
+
+def test_clear_shapes_keeps_mat(qapp):
+    scene = CanvasScene()
+    scene.add_rect(QRectF(0, 0, 10, 10), LineType.CUT)
+    scene.add_ellipse(QRectF(0, 0, 10, 10), LineType.CUT)
+
+    scene.clear_shapes()
+
+    assert scene.shape_items() == []
+    assert scene.mat.scene() is scene
+
+
 def test_drag_creates_rect(qapp):
     scene = CanvasScene()
     view = CanvasView(scene)

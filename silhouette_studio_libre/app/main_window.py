@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QComboBox,
@@ -28,13 +28,19 @@ class MainWindow(QMainWindow):
         self.current_file_path: str | None = None
 
         self.scene = CanvasScene()
-        self.scene.setSceneRect(0, 0, 2000, 2000)
+        mat_width, mat_height = self.scene.mat.size_mm()
+        margin = 150  # room to work/pan just outside the mat
+        self.scene.setSceneRect(-margin, -margin, mat_width + 2 * margin, mat_height + 2 * margin)
         self.view = CanvasView(self.scene)
         self.setCentralWidget(self.view)
 
         self._build_tool_bar()
         self._build_materials_dock()
         self._build_menu()
+
+        # Deferred to after the window is actually shown/sized, since
+        # fitInView needs the viewport's final size to compute the zoom.
+        QTimer.singleShot(0, self.view.fit_mat)
 
     # -- toolbar: drawing tools + line-type picker -------------------------
 
@@ -118,7 +124,7 @@ class MainWindow(QMainWindow):
         menu.addAction(quit_action)
 
     def _on_new(self) -> None:
-        self.scene.clear()
+        self.scene.clear_shapes()
         self.current_file_path = None
 
     def _on_open(self) -> None:

@@ -90,7 +90,11 @@ def save_svg(file_path: str, scene: CanvasScene) -> None:
     the custom attribute, which other viewers just ignore) in any SVG
     viewer.
     """
-    bounds: QRectF = scene.itemsBoundingRect()
+    # The page is the mat, not an auto-cropped bounding box of whatever
+    # shapes happen to be on it -- that keeps the exported coordinate
+    # space matching the cutter's mat origin every time.
+    mat_width, mat_height = scene.mat.size_mm()
+    bounds = QRectF(0, 0, mat_width, mat_height)
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" '
