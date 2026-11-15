@@ -36,10 +36,16 @@ Not yet: actually sending a job to the Cameo (waiting for hardware access to tes
 ## Install (Arch / CachyOS)
 
 ```sh
-paru -S python-ezdxf python-svgelements                       # dependencies from the AUR
+paru -S python-svgelements                                    # dependency from the AUR
+(cd packaging/arch/python-ezdxf-core && makepkg -si)          # see below
 (cd packaging/arch/python-potracer && makepkg -si)            # not packaged anywhere else
 (cd packaging/arch/silhouette-studio-libre && makepkg -si)    # builds the committed state of this checkout
 ```
+
+`python-ezdxf-core` replaces the AUR's `python-ezdxf`, whose build currently fails
+(its own query-language tests break with pyparsing 3.3) and which pulls in PyQt5,
+PyMuPDF and matplotlib as hard dependencies although ezdxf only needs them for an
+optional drawing add-on.
 
 This installs the `silhouette-studio-libre` command, a start-menu entry with icon
 ("Open with" works for `.svg` projects, `.dxf` drawings and images), and a udev rule

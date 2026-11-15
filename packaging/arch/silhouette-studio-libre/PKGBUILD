@@ -1,7 +1,8 @@
 # Builds the committed state of this very checkout -- the repository is
 # private, so there's no public tarball to point at.
 #
-#   paru -S python-ezdxf python-svgelements          # AUR dependencies
+#   paru -S python-svgelements                        # AUR dependency
+#   (cd ../python-ezdxf-core && makepkg -si)          # lean ezdxf, see its PKGBUILD
 #   (cd ../python-potracer && makepkg -si)            # not packaged anywhere
 #   makepkg -si
 pkgname=silhouette-studio-libre
@@ -17,7 +18,7 @@ depends=(
   'python-numpy'
   'python-pyusb'
   'python-svgelements'  # AUR
-  'python-ezdxf'        # AUR
+  'python-ezdxf'        # ../python-ezdxf-core provides it
   'python-potracer'     # ../python-potracer
 )
 makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
