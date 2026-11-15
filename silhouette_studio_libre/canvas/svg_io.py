@@ -8,12 +8,44 @@ picked to view it.
 from pathlib import Path as FilePath
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QPainterPath
+from PySide6.QtGui import QColor, QPainterPath
 from svgelements import SVG, Arc, Close, CubicBezier, Line, Move, Path as SvgElementsPath, QuadraticBezier
 
 from silhouette_studio_libre.canvas.line_type import LineType, SSL_LINE_TYPE_ATTR
 from silhouette_studio_libre.canvas.mat import describe_media
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
+
+SSL_MATERIAL_COLOR_ATTR = "data-ssl-material-color"
+
+
+def _color_to_svg_attrs(prefix: str, color: QColor) -> str:
+    """fill="..."/stroke="..." (+ opacity if not fully opaque), or "none"
+    for a fully transparent color -- see shapes.py: "no fill" is just
+    alpha=0, not a separate state.
+    """
+    if color.alpha() == 0:
+        return f'{prefix}="none"'
+    attrs = f'{prefix}="{color.name()}"'
+    if color.alpha() != 255:
+        attrs += f' {prefix}-opacity="{color.alphaF():.3f}"'
+    return attrs
+
+
+def _parse_svg_color(color_str: str | None, opacity_str: str | None, default: QColor) -> QColor:
+    if color_str is None:
+        return QColor(default)
+    if color_str == "none":
+        return QColor(0, 0, 0, 0)
+    color = QColor(color_str)
+    if not color.isValid():
+        return QColor(default)
+    if opacity_str:
+        try:
+            color.setAlphaF(float(opacity_str))
+        except ValueError:
+            pass
+    return color
 
 
 def _qpainterpath_from_svgelements_path(path: SvgElementsPath) -> QPainterPath:
@@ -79,6 +111,11 @@ def load_svg(file_path: str, scene: CanvasScene) -> None:
     if svg.width and svg.height:
         scene.mat.set_size_mm(svg.width, svg.height)
         scene.mat.set_title(describe_media(svg.width, svg.height))
+    root_attrs = getattr(svg, "values", {}) or {}
+    material_color = root_attrs.get(SSL_MATERIAL_COLOR_ATTR)
+    if material_color:
+        scene.mat.set_material_color(_parse_svg_color(material_color, None, scene.mat.material_color()))
+
     for element in svg.elements():
         if not isinstance(element, SvgElementsPath):
             continue
@@ -91,7 +128,9 @@ def load_svg(file_path: str, scene: CanvasScene) -> None:
             line_type = LineType(line_type_value) if line_type_value else LineType.CUT
         except ValueError:
             line_type = LineType.CUT
-        scene.add_path(qpath, line_type)
+        line_color = _parse_svg_color(raw_attrs.get("stroke"), raw_attrs.get("stroke-opacity"), DEFAULT_LINE_COLOR)
+        fill_color = _parse_svg_color(raw_attrs.get("fill"), raw_attrs.get("fill-opacity"), DEFAULT_FILL_COLOR)
+        scene.add_path(qpath, line_type, line_color=line_color, fill_color=fill_color)
 
 
 def save_svg(file_path: str, scene: CanvasScene) -> None:
@@ -109,10 +148,13 @@ def save_svg(file_path: str, scene: CanvasScene) -> None:
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{bounds.width():.3f}" height="{bounds.height():.3f}" '
-        f'viewBox="{bounds.left():.3f} {bounds.top():.3f} {bounds.width():.3f} {bounds.height():.3f}">',
+        f'viewBox="{bounds.left():.3f} {bounds.top():.3f} {bounds.width():.3f} {bounds.height():.3f}" '
+        f'{SSL_MATERIAL_COLOR_ATTR}="{scene.mat.material_color().name()}">',
     ]
     for item in scene.shape_items():
         d = _qpainterpath_to_svg_d(item.shape().translated(item.pos()))
-        lines.append(f'  <path d="{d}" fill="none" stroke="black" {SSL_LINE_TYPE_ATTR}="{item.line_type.value}" />')
+        fill_attrs = _color_to_svg_attrs("fill", item.fill_color)
+        stroke_attrs = _color_to_svg_attrs("stroke", item.line_color)
+        lines.append(f'  <path d="{d}" {fill_attrs} {stroke_attrs} {SSL_LINE_TYPE_ATTR}="{item.line_type.value}" />')
     lines.append("</svg>")
     FilePath(file_path).write_text("\n".join(lines), encoding="utf-8")

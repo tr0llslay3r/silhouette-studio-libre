@@ -58,26 +58,36 @@ _MAJOR_EVERY = 5  # every 5th minor line (5cm) is bold + labelled
 
 _SHADOW_OFFSET = 2.5
 _SHADOW_COLOR = QColor(0, 0, 0, 70)
-_MAT_COLOR = QColor(255, 255, 255)
+DEFAULT_MATERIAL_COLOR = QColor(255, 255, 255)
 _BORDER_COLOR = QColor(170, 170, 170)
-_MINOR_GRID_COLOR = QColor(232, 232, 232)
-_MAJOR_GRID_COLOR = QColor(195, 195, 195)
-_LABEL_COLOR = QColor(140, 140, 140)
+
+# Grid/label colors flip between dark-on-light and light-on-dark depending
+# on the chosen material color, so e.g. black vinyl still has a usable,
+# visible grid instead of dark-gray-on-black.
+_GRID_LIGHT = (QColor(232, 232, 232), QColor(195, 195, 195), QColor(140, 140, 140))
+_GRID_DARK = (QColor(255, 255, 255, 50), QColor(255, 255, 255, 100), QColor(225, 225, 225))
 
 # The scene background outside the mat. Set explicitly rather than left to
 # the OS/Qt style's palette, which is what was rendering as plain black.
 CANVAS_BACKGROUND_COLOR = QColor(45, 45, 48)
 
 
-class MatBackgroundItem(QGraphicsItem):
-    """A non-interactive page background: white sheet, soft drop shadow,
-    and a centimetre grid with 5cm labels."""
+def _is_dark(color: QColor) -> bool:
+    luminance = 0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
+    return luminance < 128
 
-    def __init__(self, width_mm: float, height_mm: float, title: str = ""):
+
+class MatBackgroundItem(QGraphicsItem):
+    """A non-interactive page background: the material's own color (so you
+    can preview e.g. what a design cut from black vinyl will look like),
+    soft drop shadow, and a centimetre grid with 5cm labels."""
+
+    def __init__(self, width_mm: float, height_mm: float, title: str = "", material_color: QColor = None):
         super().__init__()
         self._width = width_mm
         self._height = height_mm
         self._title = title
+        self._material_color = QColor(material_color) if material_color is not None else QColor(DEFAULT_MATERIAL_COLOR)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
         self.setZValue(-1000)
@@ -95,6 +105,13 @@ class MatBackgroundItem(QGraphicsItem):
         self._title = title
         self.update()
 
+    def material_color(self) -> QColor:
+        return QColor(self._material_color)
+
+    def set_material_color(self, color: QColor) -> None:
+        self._material_color = QColor(color)
+        self.update()
+
     def boundingRect(self) -> QRectF:
         margin = _SHADOW_OFFSET + 1
         return QRectF(-margin, -margin, self._width + 2 * margin, self._height + 2 * margin)
@@ -106,15 +123,16 @@ class MatBackgroundItem(QGraphicsItem):
         painter.setBrush(_SHADOW_COLOR)
         painter.drawRect(rect.translated(_SHADOW_OFFSET, _SHADOW_OFFSET))
 
-        painter.setBrush(_MAT_COLOR)
+        painter.setBrush(self._material_color)
         painter.setPen(QPen(_BORDER_COLOR, 0))  # width 0 = cosmetic 1px
         painter.drawRect(rect)
 
         self._draw_grid(painter, rect)
 
     def _draw_grid(self, painter, rect: QRectF) -> None:
-        minor_pen = QPen(_MINOR_GRID_COLOR, 0)
-        major_pen = QPen(_MAJOR_GRID_COLOR, 0)
+        minor_color, major_color, label_color = _GRID_DARK if _is_dark(self._material_color) else _GRID_LIGHT
+        minor_pen = QPen(minor_color, 0)
+        major_pen = QPen(major_color, 0)
         font = QFont()
         font.setPointSizeF(7)
         painter.setFont(font)
@@ -128,7 +146,7 @@ class MatBackgroundItem(QGraphicsItem):
             painter.setPen(major_pen if is_major else minor_pen)
             painter.drawLine(x, 0, x, self._height)
             if is_major and i > 0:
-                painter.setPen(_LABEL_COLOR)
+                painter.setPen(label_color)
                 painter.drawText(QRectF(x + 2, 1, 30, 10), Qt.AlignmentFlag.AlignLeft, str(i))
 
         n_rows = int(self._height // _MINOR_STEP_MM) + 1
@@ -140,14 +158,14 @@ class MatBackgroundItem(QGraphicsItem):
             painter.setPen(major_pen if is_major else minor_pen)
             painter.drawLine(0, y, self._width, y)
             if is_major and i > 0:
-                painter.setPen(_LABEL_COLOR)
+                painter.setPen(label_color)
                 painter.drawText(QRectF(2, y + 1, 30, 10), Qt.AlignmentFlag.AlignLeft, str(i))
 
-        painter.setPen(_LABEL_COLOR)
+        painter.setPen(label_color)
         painter.drawText(QRectF(2, 2, 30, 10), Qt.AlignmentFlag.AlignLeft, "cm")
 
         if self._title:
             # One row below the "cm"/number labels, so it never collides
             # with the major gridline label nearest the right edge.
-            painter.setPen(_LABEL_COLOR)
+            painter.setPen(label_color)
             painter.drawText(QRectF(0, 13, self._width - 4, 10), Qt.AlignmentFlag.AlignRight, self._title)

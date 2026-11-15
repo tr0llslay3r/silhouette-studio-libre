@@ -15,8 +15,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from silhouette_studio_libre.app.color_button import ColorButton
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
 from silhouette_studio_libre.canvas.mat import (
+    DEFAULT_MATERIAL_COLOR,
     DEFAULT_ROLL_LENGTH_MM,
     DEFAULT_ROLL_WIDTH_MM,
     MAT_SIZES_MM,
@@ -24,6 +26,7 @@ from silhouette_studio_libre.canvas.mat import (
     MediaType,
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
 from silhouette_studio_libre.materials.presets import load_presets
 from silhouette_studio_libre.project.io import PROJECT_EXTENSION, open_project, save_project
@@ -88,10 +91,54 @@ class MainWindow(QMainWindow):
         self.line_type_combo.currentIndexChanged.connect(self._on_line_type_changed)
         bar.addWidget(self.line_type_combo)
 
+        bar.addSeparator()
+        bar.addWidget(QLabel("Fill: "))
+        self.fill_color_button = ColorButton(DEFAULT_FILL_COLOR)
+        self.fill_color_button.colorChanged.connect(self._on_fill_color_changed)
+        bar.addWidget(self.fill_color_button)
+
+        bar.addWidget(QLabel("Line color: "))
+        self.line_color_button = ColorButton(DEFAULT_LINE_COLOR)
+        self.line_color_button.colorChanged.connect(self._on_line_color_changed)
+        bar.addWidget(self.line_color_button)
+
+        # Keeps these controls showing the selected shape's own line
+        # type/colors instead of whatever was last picked for new shapes.
+        self.scene.selectionChanged.connect(self._sync_shape_controls_from_selection)
+
     def _on_line_type_changed(self, index: int) -> None:
         line_type = self.line_type_combo.itemData(index)
         self.view.default_line_type = line_type
         self.scene.set_line_type_for_selection(line_type)
+
+    def _on_fill_color_changed(self, color) -> None:
+        self.view.default_fill_color = color
+        self.scene.set_fill_color_for_selection(color)
+
+    def _on_line_color_changed(self, color) -> None:
+        self.view.default_line_color = color
+        self.scene.set_line_color_for_selection(color)
+
+    def _sync_shape_controls_from_selection(self) -> None:
+        """When a shape is selected, show its actual line type/colors in
+        the toolbar instead of leaving it on whatever was last used for a
+        new shape. Does nothing when the selection is empty, since that's
+        just "nothing to show" -- the controls still mean "for the next
+        new shape" in that case.
+        """
+        selected = [item for item in self.scene.selectedItems() if hasattr(item, "line_type")]
+        if not selected:
+            return
+        reference = selected[0]
+
+        self.line_type_combo.blockSignals(True)
+        index = self.line_type_combo.findData(reference.line_type)
+        if index >= 0:
+            self.line_type_combo.setCurrentIndex(index)
+        self.line_type_combo.blockSignals(False)
+
+        self.fill_color_button.set_color(reference.fill_color)
+        self.line_color_button.set_color(reference.line_color)
 
     # -- page/media dock: mat presets, or roll-fed media -----------------
 
@@ -131,9 +178,20 @@ class MainWindow(QMainWindow):
         self.media_stack.addWidget(roll_widget)
 
         layout.addWidget(self.media_stack)
+
+        material_row = QWidget()
+        material_layout = QFormLayout(material_row)
+        self.material_color_button = ColorButton(DEFAULT_MATERIAL_COLOR)
+        self.material_color_button.colorChanged.connect(self._on_material_color_changed)
+        material_layout.addRow("Material color", self.material_color_button)
+        layout.addWidget(material_row)
+
         layout.addStretch(1)
         dock.setWidget(panel)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+
+    def _on_material_color_changed(self, color) -> None:
+        self.scene.mat.set_material_color(color)
 
     def _on_media_type_changed(self, index: int) -> None:
         self.media_stack.setCurrentIndex(index)
@@ -187,6 +245,9 @@ class MainWindow(QMainWindow):
             for widget in controls:
                 widget.blockSignals(False)
         self._apply_media()
+        # load_svg already applied the loaded material color to scene.mat
+        # directly; this just brings the button's swatch back in sync.
+        self.material_color_button.set_color(self.scene.mat.material_color())
 
     # -- materials dock -----------------------------------------------------
 

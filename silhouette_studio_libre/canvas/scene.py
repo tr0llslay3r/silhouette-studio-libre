@@ -35,18 +35,18 @@ class CanvasScene(QGraphicsScene):
         for item in self.shape_items():
             self.removeItem(item)
 
-    def add_rect(self, rect, line_type: LineType = LineType.CUT) -> RectShapeItem:
-        item = RectShapeItem(rect, line_type)
+    def add_rect(self, rect, line_type: LineType = LineType.CUT, **color_kwargs) -> RectShapeItem:
+        item = RectShapeItem(rect, line_type, **color_kwargs)
         self.addItem(item)
         return item
 
-    def add_ellipse(self, rect, line_type: LineType = LineType.CUT) -> EllipseShapeItem:
-        item = EllipseShapeItem(rect, line_type)
+    def add_ellipse(self, rect, line_type: LineType = LineType.CUT, **color_kwargs) -> EllipseShapeItem:
+        item = EllipseShapeItem(rect, line_type, **color_kwargs)
         self.addItem(item)
         return item
 
-    def add_path(self, path, line_type: LineType = LineType.CUT) -> PathShapeItem:
-        item = PathShapeItem(path, line_type)
+    def add_path(self, path, line_type: LineType = LineType.CUT, **color_kwargs) -> PathShapeItem:
+        item = PathShapeItem(path, line_type, **color_kwargs)
         self.addItem(item)
         return item
 
@@ -57,3 +57,13 @@ class CanvasScene(QGraphicsScene):
         for item in self.selectedItems():
             if hasattr(item, "line_type"):
                 item.line_type = line_type
+
+    def set_line_color_for_selection(self, color) -> None:
+        for item in self.selectedItems():
+            if hasattr(item, "line_color"):
+                item.line_color = color
+
+    def set_fill_color_for_selection(self, color) -> None:
+        for item in self.selectedItems():
+            if hasattr(item, "fill_color"):
+                item.fill_color = color

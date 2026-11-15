@@ -1,8 +1,17 @@
-"""Line-type definitions: the local equivalent of Silhouette Studio's
-line-color-to-action convention, but explicit and stored as plain SVG
-attributes rather than inferred from stroke color."""
+"""Line-type definitions: cut/score/draw/no-cut, stored as a plain custom
+SVG attribute rather than inferred from stroke color.
+
+Line color and fill color are a separate, user-settable concern (see
+ShapeMixin in shapes.py) -- they're for previewing what the finished piece
+will actually look like, matching Silhouette Studio's fill/line color
+panel. So the line *type* can't also be color-coded; it's shown via dash
+pattern instead (solid/dashed/dotted/dash-dot), which stays legible
+regardless of whatever color the user picks.
+"""
 
 from enum import Enum
+
+from PySide6.QtCore import Qt
 
 
 class LineType(str, Enum):
@@ -12,11 +21,11 @@ class LineType(str, Enum):
     NO_CUT = "no_cut"
 
 
-LINE_TYPE_COLORS = {
-    LineType.CUT: "#ff0000",
-    LineType.SCORE: "#0000ff",
-    LineType.DRAW: "#000000",
-    LineType.NO_CUT: "#999999",
+LINE_TYPE_DASH_STYLES = {
+    LineType.CUT: Qt.PenStyle.SolidLine,
+    LineType.SCORE: Qt.PenStyle.DashLine,
+    LineType.DRAW: Qt.PenStyle.DotLine,
+    LineType.NO_CUT: Qt.PenStyle.DashDotLine,
 }
 
 LINE_TYPE_LABELS = {

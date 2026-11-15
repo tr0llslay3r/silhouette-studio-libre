@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QGraphicsView
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
-from silhouette_studio_libre.canvas.shapes import clone_shape_item
+from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR, clone_shape_item
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
 
@@ -37,6 +37,8 @@ class CanvasView(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.tool = Tool.SELECT
         self.default_line_type = LineType.CUT
+        self.default_line_color = DEFAULT_LINE_COLOR
+        self.default_fill_color = DEFAULT_FILL_COLOR
         self.selection_controller = SelectionHandleController(scene)
         self._draw_start: QPointF | None = None
         self._draw_item = None
@@ -72,16 +74,22 @@ class CanvasView(QGraphicsView):
             return
 
         self._draw_start = self.mapToScene(event.position().toPoint())
+        colors = self._default_color_kwargs()
         if self.tool is Tool.RECT:
-            self._draw_item = self.scene().add_rect(QRectF(self._draw_start, self._draw_start), self.default_line_type)
+            self._draw_item = self.scene().add_rect(
+                QRectF(self._draw_start, self._draw_start), self.default_line_type, **colors
+            )
         elif self.tool is Tool.ELLIPSE:
             self._draw_item = self.scene().add_ellipse(
-                QRectF(self._draw_start, self._draw_start), self.default_line_type
+                QRectF(self._draw_start, self._draw_start), self.default_line_type, **colors
             )
         elif self.tool is Tool.PATH:
             path = QPainterPath(self._draw_start)
-            self._draw_item = self.scene().add_path(path, self.default_line_type)
+            self._draw_item = self.scene().add_path(path, self.default_line_type, **colors)
         event.accept()
+
+    def _default_color_kwargs(self) -> dict:
+        return {"line_color": self.default_line_color, "fill_color": self.default_fill_color}
 
     def mouseMoveEvent(self, event):
         if self.tool is Tool.SELECT:
@@ -128,7 +136,7 @@ class CanvasView(QGraphicsView):
         (tests, or any future non-dialog entry point) without going
         through the modal QDialog."""
         path = build_text_path(text, font, scene_pos)
-        item = self.scene().add_path(path, self.default_line_type)
+        item = self.scene().add_path(path, self.default_line_type, **self._default_color_kwargs())
         self.scene().clearSelection()
         item.setSelected(True)
         return item
