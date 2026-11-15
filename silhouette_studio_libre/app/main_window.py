@@ -125,25 +125,26 @@ class MainWindow(QMainWindow):
         self.view.history.record("Change line color")
 
     def _sync_shape_controls_from_selection(self) -> None:
-        """When a shape is selected, show its actual line type/colors in
-        the toolbar instead of leaving it on whatever was last used for a
-        new shape. Does nothing when the selection is empty, since that's
-        just "nothing to show" -- the controls still mean "for the next
-        new shape" in that case.
+        """Show the selected shape's own line type/colors in the toolbar;
+        with nothing selected, show the defaults the next new shape will
+        get. (Leaving the last selection's values up after deselecting
+        made the swatches lie about what drawing would produce.)
         """
         selected = [item for item in self.scene.selectedItems() if hasattr(item, "line_type")]
-        if not selected:
-            return
-        reference = selected[0]
+        if selected:
+            line_type, fill, line = selected[0].line_type, selected[0].fill_color, selected[0].line_color
+        else:
+            line_type = self.view.default_line_type
+            fill, line = self.view.default_fill_color, self.view.default_line_color
 
         self.line_type_combo.blockSignals(True)
-        index = self.line_type_combo.findData(reference.line_type)
+        index = self.line_type_combo.findData(line_type)
         if index >= 0:
             self.line_type_combo.setCurrentIndex(index)
         self.line_type_combo.blockSignals(False)
 
-        self.fill_color_button.set_color(reference.fill_color)
-        self.line_color_button.set_color(reference.line_color)
+        self.fill_color_button.set_color(fill)
+        self.line_color_button.set_color(line)
 
     # -- page/media dock: mat presets, or roll-fed media -----------------
 

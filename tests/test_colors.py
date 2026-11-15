@@ -183,6 +183,19 @@ def test_selecting_a_shape_syncs_toolbar_controls(qapp):
     assert window.line_type_combo.currentData() == LineType.SCORE
 
 
+def test_deselecting_shows_defaults_for_new_shapes_again(qapp):
+    window = MainWindow()
+    item = window.scene.add_rect(QRectF(0, 0, 10, 10), LineType.SCORE)
+    item.fill_color = QColor("magenta")
+    item.setSelected(True)
+    assert window.fill_color_button.color() == QColor("magenta")
+
+    window.scene.clearSelection()
+
+    assert window.fill_color_button.color() == window.view.default_fill_color
+    assert window.line_type_combo.currentData() == window.view.default_line_type
+
+
 def test_material_color_picker_applies_to_mat(qapp):
     window = MainWindow()
     window.material_color_button.colorChanged.emit(QColor("black"))
