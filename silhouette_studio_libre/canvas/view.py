@@ -1,8 +1,10 @@
 from enum import Enum
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QPainter, QPainterPath, QTransform
-from PySide6.QtWidgets import QGraphicsView
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsView
+
+from silhouette_studio_libre.canvas.bezier import BezierNode, build_path, preview_path
 
 from silhouette_studio_libre.canvas.boolean_ops import (
     BOOLEAN_OP_LABELS,
@@ -57,6 +59,19 @@ class Tool(Enum):
     ELLIPSE = "ellipse"
     PATH = "path"
     TEXT = "text"
+    BEZIER = "bezier"
+
+
+# Pen tool: how close (screen px) a click must land to the first node to
+# close the path, and how far a press must drag before it counts as a drag
+# (giving a smooth node) rather than a click (a corner node).
+_CLOSE_SNAP_PX = 8
+_DRAG_THRESHOLD_PX = 3
+# While the pen tool has unfinished nodes, these keys belong to it rather
+# than to window-wide shortcuts (Backspace would otherwise delete the
+# selected shapes instead of the last node).
+_BEZIER_KEYS = {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape, Qt.Key.Key_Backspace, Qt.Key.Key_Delete}
+_PREVIEW_COLOR = QColor("#2a82da")
 
 
 class CanvasView(QGraphicsView):
@@ -83,6 +98,11 @@ class CanvasView(QGraphicsView):
         self._draw_item = None
         self._clipboard: list = []
         self._paste_count = 0
+        self._bezier_nodes: list[BezierNode] = []
+        self._bezier_dragging = False
+        self._bezier_press_pos = QPointF()
+        self._bezier_cursor = QPointF()
+        self._bezier_preview_items: list = []
 
     def fit_mat(self) -> None:
         """Frame the whole mat in the viewport, with a little breathing
@@ -94,10 +114,15 @@ class CanvasView(QGraphicsView):
         self.fitInView(QRectF(-padding, -padding, width + 2 * padding, height + 2 * padding), Qt.AspectRatioMode.KeepAspectRatio)
 
     def set_tool(self, tool: Tool) -> None:
+        if self.tool is Tool.BEZIER and tool is not Tool.BEZIER:
+            # Switching away mid-drawing keeps what was drawn so far.
+            self._commit_bezier(closed=False)
         self.tool = tool
         self.setDragMode(
             QGraphicsView.DragMode.RubberBandDrag if tool is Tool.SELECT else QGraphicsView.DragMode.NoDrag
         )
+        # Hover moves only matter for the pen tool's rubber-band preview.
+        self.viewport().setMouseTracking(tool is Tool.BEZIER)
         self.toolChanged.emit(tool)
 
     # -- shape creation -------------------------------------------------
@@ -106,6 +131,11 @@ class CanvasView(QGraphicsView):
         if self.tool is Tool.SELECT:
             super().mousePressEvent(event)
             self.selection_controller.refresh()
+            return
+
+        if self.tool is Tool.BEZIER:
+            self._bezier_press(event.position())
+            event.accept()
             return
 
         if self.tool is Tool.TEXT:
@@ -137,6 +167,11 @@ class CanvasView(QGraphicsView):
             self.selection_controller.refresh()
             return
 
+        if self.tool is Tool.BEZIER:
+            self._bezier_move(event.position())
+            event.accept()
+            return
+
         if self._draw_item is None or self._draw_start is None:
             return
         pos = self.mapToScene(event.position().toPoint())
@@ -158,6 +193,11 @@ class CanvasView(QGraphicsView):
             self.history.record("Move/resize")
             return
 
+        if self.tool is Tool.BEZIER:
+            self._bezier_dragging = False
+            event.accept()
+            return
+
         if self._draw_item is not None:
             self.scene().clearSelection()
             self._draw_item.setSelected(True)
@@ -166,6 +206,114 @@ class CanvasView(QGraphicsView):
         self.set_tool(Tool.SELECT)
         self.history.record("Add shape")
         event.accept()
+
+    # -- Bézier pen ---------------------------------------------------------
+    #
+    # Click: corner node. Click-drag: smooth node (drag sets the handle).
+    # Click the first node: close. Double-click/Enter: finish open.
+    # Backspace/Delete: drop the last node. Esc: discard the path.
+
+    def mouseDoubleClickEvent(self, event):
+        if self.tool is Tool.BEZIER:
+            # The double-click's first press already placed the end node.
+            self.finish_bezier(closed=False)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def finish_bezier(self, closed: bool = False) -> None:
+        self._commit_bezier(closed)
+        self.set_tool(Tool.SELECT)
+
+    def _commit_bezier(self, closed: bool) -> None:
+        nodes = self._bezier_nodes
+        path = build_path(nodes, closed) if len(nodes) >= 2 else None
+        self._clear_bezier()
+        if path is not None:
+            item = self.scene().add_path(path, self.default_line_type, **self._default_color_kwargs())
+            self._select_only([item])
+            self.history.record("Draw path")
+
+    def _bezier_press(self, view_pos: QPointF) -> None:
+        nodes = self._bezier_nodes
+        if len(nodes) >= 2 and self._is_near_on_screen(view_pos, nodes[0].anchor):
+            self.finish_bezier(closed=True)
+            return
+        nodes.append(BezierNode(self.mapToScene(view_pos.toPoint())))
+        self._bezier_press_pos = view_pos
+        self._bezier_dragging = True
+        self._update_bezier_preview()
+
+    def _bezier_move(self, view_pos: QPointF) -> None:
+        self._bezier_cursor = self.mapToScene(view_pos.toPoint())
+        if not self._bezier_nodes:
+            return
+        if self._bezier_dragging and (view_pos - self._bezier_press_pos).manhattanLength() >= _DRAG_THRESHOLD_PX:
+            self._bezier_nodes[-1].make_smooth(self._bezier_cursor)
+        self._update_bezier_preview()
+
+    def _bezier_key(self, key) -> None:
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.finish_bezier(closed=False)
+        elif key == Qt.Key.Key_Escape:
+            self._clear_bezier()
+        else:  # Backspace / Delete
+            self._bezier_nodes.pop()
+            if self._bezier_nodes:
+                self._update_bezier_preview()
+            else:
+                self._clear_bezier()
+
+    def _is_near_on_screen(self, view_pos: QPointF, scene_point: QPointF) -> bool:
+        return (view_pos - QPointF(self.mapFromScene(scene_point))).manhattanLength() <= _CLOSE_SNAP_PX
+
+    def _update_bezier_preview(self) -> None:
+        if not self._bezier_preview_items:
+            self._create_bezier_preview_items()
+        curve_item, handles_item, start_marker = self._bezier_preview_items
+        nodes = self._bezier_nodes
+        # While dragging out a handle the node isn't placed yet, so there's
+        # no rubber-band segment to the cursor -- just the curve so far.
+        curve_item.setPath(build_path(nodes) if self._bezier_dragging else preview_path(nodes, self._bezier_cursor))
+
+        handles = QPainterPath()
+        last = nodes[-1]
+        for handle in (last.handle_in, last.handle_out):
+            if handle is not None:
+                handles.moveTo(last.anchor)
+                handles.lineTo(handle)
+        handles_item.setPath(handles)
+        start_marker.setPos(nodes[0].anchor)
+
+    def _create_bezier_preview_items(self) -> None:
+        """Temporary on-canvas feedback. Plain QGraphicsItems without a
+        line_type, so they're never treated as shapes (not selectable,
+        not saved, not in undo snapshots)."""
+        curve_pen = QPen(_PREVIEW_COLOR, 1.5)
+        curve_pen.setCosmetic(True)
+        handle_pen = QPen(_PREVIEW_COLOR, 1, Qt.PenStyle.DashLine)
+        handle_pen.setCosmetic(True)
+
+        curve_item = QGraphicsPathItem()
+        curve_item.setPen(curve_pen)
+        handles_item = QGraphicsPathItem()
+        handles_item.setPen(handle_pen)
+        start_marker = QGraphicsEllipseItem(-5, -5, 10, 10)
+        start_marker.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        start_marker.setPen(QPen(_PREVIEW_COLOR, 1.5))
+        start_marker.setBrush(QBrush(Qt.GlobalColor.white))
+
+        self._bezier_preview_items = [curve_item, handles_item, start_marker]
+        for item in self._bezier_preview_items:
+            item.setZValue(999)
+            self.scene().addItem(item)
+
+    def _clear_bezier(self) -> None:
+        for item in self._bezier_preview_items:
+            self.scene().removeItem(item)
+        self._bezier_preview_items = []
+        self._bezier_nodes = []
+        self._bezier_dragging = False
 
     # -- text: one-shot dialog, converted straight to a path -------------
 
@@ -377,7 +525,22 @@ class CanvasView(QGraphicsView):
         self.selection_controller.refresh()
         self.history.record(label)
 
+    def event(self, event):
+        if (
+            event.type() == QEvent.Type.ShortcutOverride
+            and self.tool is Tool.BEZIER
+            and self._bezier_nodes
+            and event.key() in _BEZIER_KEYS
+        ):
+            event.accept()  # deliver it to keyPressEvent instead of a shortcut
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event):
+        if self.tool is Tool.BEZIER and self._bezier_nodes and event.key() in _BEZIER_KEYS:
+            self._bezier_key(event.key())
+            event.accept()
+            return
         direction = _NUDGE_DIRECTIONS.get(event.key())
         if direction and self.tool is Tool.SELECT and self.selected_shapes_bottom_to_top():
             step = _NUDGE_SHIFT_MM if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else _NUDGE_MM

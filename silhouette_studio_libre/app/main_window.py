@@ -85,7 +85,8 @@ class MainWindow(QMainWindow):
             ("Select", Tool.SELECT),
             ("Rectangle", Tool.RECT),
             ("Ellipse", Tool.ELLIPSE),
-            ("Path", Tool.PATH),
+            ("Freehand", Tool.PATH),
+            ("Bézier", Tool.BEZIER),
             ("Text", Tool.TEXT),
         ):
             action = QAction(label, self)
