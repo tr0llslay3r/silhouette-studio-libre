@@ -12,6 +12,7 @@ edit, so merely clicking one in this tool changes nothing.
 import math
 
 from PySide6.QtCore import QPointF, Qt
+from shiboken6 import isValid
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
 
@@ -130,7 +131,9 @@ class NodeEditTool:
         self._rebuild_overlay()
 
     def _drop_target_if_gone(self) -> None:
-        if self.target is not None and self.target.scene() is None:
+        if not isValid(self.view):  # the window is being torn down
+            return
+        if self.target is not None and (not isValid(self.target) or self.target.scene() is None):
             self._set_target(None)
 
     def _before_edit(self) -> None:

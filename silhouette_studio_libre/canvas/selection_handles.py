@@ -10,6 +10,7 @@ position and size proportionally within that box.
 """
 
 from PySide6.QtCore import QRectF, Qt
+from shiboken6 import isValid
 from PySide6.QtGui import QBrush, QColor, QPen
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem
 
@@ -115,6 +116,8 @@ class SelectionHandleController:
         scene.selectionChanged.connect(self._on_selection_changed)
 
     def _on_selection_changed(self) -> None:
+        if not isValid(self.scene):  # the scene is being torn down
+            return
         new_targets = self.scene.selectedItems()
         if set(new_targets) == set(self.targets):
             self.refresh()

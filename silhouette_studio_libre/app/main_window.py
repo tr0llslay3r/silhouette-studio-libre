@@ -2,6 +2,7 @@ import os
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QImage, QKeySequence, QTransform
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -164,6 +165,8 @@ class MainWindow(QMainWindow):
         get. (Leaving the last selection's values up after deselecting
         made the swatches lie about what drawing would produce.)
         """
+        if not isValid(self.scene):  # the scene is being torn down
+            return
         selected = [item for item in self.scene.selectedItems() if hasattr(item, "line_type")]
         if selected:
             line_type, fill, line = selected[0].line_type, selected[0].fill_color, selected[0].line_color
@@ -526,6 +529,8 @@ class MainWindow(QMainWindow):
         self._sync_transform_panel()
 
     def _sync_transform_panel(self) -> None:
+        if not isValid(self.scene):  # the scene is being torn down
+            return
         items = self.view.selected_shapes_bottom_to_top()
         self.transform_panel.setEnabled(bool(items))
         rect = group_scene_rect(items) if items else QRectF()
@@ -607,6 +612,8 @@ class MainWindow(QMainWindow):
         self._update_boolean_actions()
 
     def _update_boolean_actions(self) -> None:
+        if not isValid(self.scene):  # the scene is being torn down
+            return
         count = len(self.view.selected_shapes_bottom_to_top())
         for action in [*self.boolean_actions.values(), self.fragment_action]:
             action.setEnabled(count >= 2)
