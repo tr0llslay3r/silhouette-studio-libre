@@ -17,6 +17,7 @@ from silhouette_studio_libre.canvas.boolean_ops import (
     offset_paths,
 )
 from silhouette_studio_libre.canvas.line_type import LineType
+from silhouette_studio_libre.canvas.path_smoothing import smooth_path
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
 from silhouette_studio_libre.canvas.shapes import (
@@ -69,6 +70,10 @@ class Tool(Enum):
 # (giving a smooth node) rather than a click (a corner node).
 _CLOSE_SNAP_PX = 8
 _DRAG_THRESHOLD_PX = 3
+# Freehand strokes are refitted with smooth curves on release, staying
+# within this many screen pixels of the drawn line (so the result looks
+# the same at any zoom, just without the mouse jitter).
+_FREEHAND_TOLERANCE_PX = 1.5
 # While the pen tool has unfinished nodes, these keys belong to it rather
 # than to window-wide shortcuts (Backspace would otherwise delete the
 # selected shapes instead of the last node).
@@ -280,6 +285,8 @@ class CanvasView(QGraphicsView):
             event.accept()
             return
 
+        if self._draw_item is not None and self._freehand_path is not None:
+            self._finish_freehand()
         if self._draw_item is not None:
             self.scene().clearSelection()
             self._draw_item.setSelected(True)
@@ -761,6 +768,39 @@ class CanvasView(QGraphicsView):
         self._reinsert(order, [offset_item])
         self.history.record("Offset")
         return offset_item
+
+    # -- smoothing ------------------------------------------------------------
+
+    def _finish_freehand(self) -> None:
+        """Replace the raw stroke (one point per mouse move) with fitted
+        curves; a click without a drag leaves nothing worth keeping."""
+        item = self._draw_item
+        stroke = self._freehand_path
+        if stroke.elementCount() < 2 or stroke.length() == 0:
+            self.scene().removeItem(item)
+            self._draw_item = None
+            return
+        tolerance = _FREEHAND_TOLERANCE_PX / max(self.transform().m11(), 1e-6)
+        item.setPath(smooth_path(stroke, tolerance))
+
+    def smooth_selection(self, tolerance_mm: float) -> int:
+        """Refit the selected paths with smooth curves, staying within
+        tolerance_mm of their current outline. Rectangles and ellipses
+        are already smooth and stay as they are. Returns how many shapes
+        changed."""
+        changed = 0
+        for item in self.selected_shapes_bottom_to_top():
+            if not isinstance(item, PathShapeItem):
+                continue
+            smoothed = smooth_path(item.path(), tolerance_mm)
+            if smoothed.isEmpty():
+                continue
+            item.setPath(smoothed)
+            changed += 1
+        if changed:
+            self.selection_controller.refresh()
+            self.history.record("Smooth")
+        return changed
 
     # -- pan (middle mouse button) ------------------------------------------
 

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from silhouette_studio_libre.app.color_button import ColorButton
 from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
+from silhouette_studio_libre.app.smooth_dialog import SmoothDialog
 from silhouette_studio_libre.canvas.dxf_io import DxfReadError, read_dxf
 from silhouette_studio_libre.canvas.tracing import TraceOptions, image_size_mm, trace_image
 from silhouette_studio_libre.canvas.boolean_ops import BOOLEAN_OP_LABELS, BooleanOp
@@ -610,6 +611,13 @@ class MainWindow(QMainWindow):
         menu.addAction(self.offset_action)
         bar.addAction(self.offset_action)
 
+        self.smooth_action = QAction("Smooth...", self)
+        smooth_tip = "Replace jagged outlines (freehand, traced images, DXF polylines) with smooth curves"
+        self.smooth_action.setToolTip(smooth_tip)
+        self.smooth_action.setStatusTip(smooth_tip)
+        self.smooth_action.triggered.connect(self._on_smooth)
+        menu.addAction(self.smooth_action)
+
         self.scene.selectionChanged.connect(self._update_boolean_actions)
         self._update_boolean_actions()
 
@@ -620,6 +628,7 @@ class MainWindow(QMainWindow):
         for action in [*self.boolean_actions.values(), self.fragment_action]:
             action.setEnabled(count >= 2)
         self.offset_action.setEnabled(count >= 1)
+        self.smooth_action.setEnabled(count >= 1)
 
     def _on_offset(self) -> None:
         result = OffsetDialog.get_offset(self)
@@ -628,6 +637,13 @@ class MainWindow(QMainWindow):
         distance, round_corners = result
         if self.view.add_offset(distance, round_corners) is None:
             self.statusBar().showMessage("Offset: nothing left -- the inward distance is larger than the shape.", 5000)
+
+    def _on_smooth(self) -> None:
+        tolerance = SmoothDialog.get_tolerance(self)
+        if tolerance is None:
+            return
+        if self.view.smooth_selection(tolerance) == 0:
+            self.statusBar().showMessage("Smooth: only paths can be smoothed -- rectangles and ellipses already are.", 5000)
 
     def _on_boolean(self, op: BooleanOp) -> None:
         self._report_outcome(BOOLEAN_OP_LABELS[op], self.view.apply_boolean(op))

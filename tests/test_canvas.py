@@ -291,7 +291,8 @@ def test_freehand_stroke_starts_at_the_press_point(qapp):
     first = path.elementAt(0)
     assert first.isMoveTo()
     assert abs(first.x - start.x()) < 1e-6 and abs(first.y - start.y()) < 1e-6
-    assert path.elementCount() == 3
+    end = view.mapToScene(QPoint(180, 160))
+    assert path.currentPosition() == end  # smoothed, but still ending where it was released
     # Nothing anywhere near the scene origin.
     assert not item.sceneBoundingRect().contains(QPointF(0, 0))
 
