@@ -18,8 +18,9 @@ from silhouette_studio_libre.canvas.selection_handles import SelectionHandleCont
 from silhouette_studio_libre.canvas.shapes import (
     DEFAULT_FILL_COLOR,
     DEFAULT_LINE_COLOR,
-    clone_shape_item,
+    clone_shapes,
     item_geometry_path,
+    new_group_id,
 )
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
@@ -187,7 +188,7 @@ class CanvasView(QGraphicsView):
         selected = self.selected_shapes_bottom_to_top()
         if not selected:
             return
-        self._clipboard = [clone_shape_item(item) for item in selected]
+        self._clipboard = clone_shapes(selected)
         self._paste_count = 0
 
     def paste_clipboard(self) -> None:
@@ -195,12 +196,10 @@ class CanvasView(QGraphicsView):
             return
         self._paste_count += 1
         offset = QPointF(_DUPLICATE_OFFSET_MM, _DUPLICATE_OFFSET_MM) * self._paste_count
-        pasted = []
-        for template in self._clipboard:
-            clone = clone_shape_item(template)
+        pasted = clone_shapes(self._clipboard)  # fresh group ids for every paste
+        for clone in pasted:
             clone.setPos(clone.pos() + offset)
             self.scene().addItem(clone)
-            pasted.append(clone)
         self._select_only(pasted)
         self.history.record("Paste")
 
@@ -211,14 +210,35 @@ class CanvasView(QGraphicsView):
         if not selected:
             return
         offset = QPointF(_DUPLICATE_OFFSET_MM, _DUPLICATE_OFFSET_MM)
-        duplicates = []
-        for item in selected:
-            clone = clone_shape_item(item)
+        duplicates = clone_shapes(selected)
+        for clone in duplicates:
             clone.setPos(clone.pos() + offset)
             self.scene().addItem(clone)
-            duplicates.append(clone)
         self._select_only(duplicates)
         self.history.record("Duplicate")
+
+    # -- groups ---------------------------------------------------------------
+
+    def group_selection(self) -> None:
+        """Ctrl+G: wrap the selection in a new outermost group. Selected
+        groups become nested groups rather than being flattened."""
+        items = self.selected_shapes_bottom_to_top()
+        if len(items) < 2:
+            return
+        group_id = new_group_id()
+        for item in items:
+            item.group_path = (group_id, *item.group_path)
+        self.history.record("Group")
+
+    def ungroup_selection(self) -> None:
+        """Ctrl+Shift+G: remove one level of grouping -- nested groups
+        come back out as groups."""
+        items = [item for item in self.selected_shapes_bottom_to_top() if item.group_path]
+        if not items:
+            return
+        for item in items:
+            item.group_path = item.group_path[1:]
+        self.history.record("Ungroup")
 
     def delete_selection(self) -> None:
         selected = self.selected_shapes_bottom_to_top()

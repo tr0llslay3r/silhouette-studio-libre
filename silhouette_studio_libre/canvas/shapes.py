@@ -13,6 +13,8 @@ Each shape item carries three independent things:
 state, so color pickers (including alpha) are the only UI needed.
 """
 
+import uuid
+
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
@@ -29,11 +31,21 @@ DEFAULT_LINE_COLOR = QColor(Qt.GlobalColor.black)
 DEFAULT_FILL_COLOR = QColor(0, 0, 0, 0)  # transparent = "no fill"
 
 
+def new_group_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
 class ShapeMixin:
-    """Common line-type/color behavior shared by every shape item.
+    """Common line-type/color/grouping behavior shared by every shape item.
 
     Not a QObject itself -- it only works as a mixin alongside a
     QGraphicsItem subclass, which supplies setFlags/setPen/setBrush/etc.
+
+    Grouping is logical, not a QGraphicsItemGroup: every shape stays a
+    top-level scene item and just carries group_path, its group ids from
+    outermost to innermost. Selecting any member selects its whole
+    outermost group (see CanvasScene), so moving, resizing, flipping,
+    recoloring etc. all work on groups without knowing about them.
     """
 
     def __init__(
@@ -41,10 +53,12 @@ class ShapeMixin:
         line_type: LineType = LineType.CUT,
         line_color: QColor = DEFAULT_LINE_COLOR,
         fill_color: QColor = DEFAULT_FILL_COLOR,
+        group_path: tuple = (),
     ):
         self._line_type = line_type
         self._line_color = QColor(line_color)
         self._fill_color = QColor(fill_color)
+        self.group_path = tuple(group_path)
         self.setFlags(_SHARED_FLAGS)
         self.setZValue(1)
         self._apply_pen()
@@ -89,40 +103,53 @@ class ShapeMixin:
 
 
 class RectShapeItem(ShapeMixin, QGraphicsRectItem):
-    def __init__(self, rect, line_type: LineType = LineType.CUT, **color_kwargs):
+    def __init__(self, rect, line_type: LineType = LineType.CUT, **attributes):
         QGraphicsRectItem.__init__(self, rect)
-        ShapeMixin.__init__(self, line_type, **color_kwargs)
+        ShapeMixin.__init__(self, line_type, **attributes)
 
 
 class EllipseShapeItem(ShapeMixin, QGraphicsEllipseItem):
-    def __init__(self, rect, line_type: LineType = LineType.CUT, **color_kwargs):
+    def __init__(self, rect, line_type: LineType = LineType.CUT, **attributes):
         QGraphicsEllipseItem.__init__(self, rect)
-        ShapeMixin.__init__(self, line_type, **color_kwargs)
+        ShapeMixin.__init__(self, line_type, **attributes)
 
 
 class PathShapeItem(ShapeMixin, QGraphicsPathItem):
-    def __init__(self, path, line_type: LineType = LineType.CUT, **color_kwargs):
+    def __init__(self, path, line_type: LineType = LineType.CUT, **attributes):
         QGraphicsPathItem.__init__(self, path)
-        ShapeMixin.__init__(self, line_type, **color_kwargs)
+        ShapeMixin.__init__(self, line_type, **attributes)
 
 
 def clone_shape_item(item):
-    """A detached copy of item (same class, geometry, position, line type
-    and colors), not yet added to any scene. Used for both copy/paste (the
-    clipboard holds detached clones; pasting clones them again, since one
-    item instance can only ever belong to one scene) and Ctrl+D duplicate.
-    """
-    color_kwargs = {"line_color": item.line_color, "fill_color": item.fill_color}
+    """A detached copy of item (same class, geometry, position, line type,
+    colors and group path), not yet added to any scene. Copying several
+    items should go through clone_shapes(), which gives the copies their
+    own groups."""
+    attributes = {"line_color": item.line_color, "fill_color": item.fill_color, "group_path": item.group_path}
     if isinstance(item, RectShapeItem):
-        clone = RectShapeItem(QRectF(item.rect()), item.line_type, **color_kwargs)
+        clone = RectShapeItem(QRectF(item.rect()), item.line_type, **attributes)
     elif isinstance(item, EllipseShapeItem):
-        clone = EllipseShapeItem(QRectF(item.rect()), item.line_type, **color_kwargs)
+        clone = EllipseShapeItem(QRectF(item.rect()), item.line_type, **attributes)
     elif isinstance(item, PathShapeItem):
-        clone = PathShapeItem(QPainterPath(item.path()), item.line_type, **color_kwargs)
+        clone = PathShapeItem(QPainterPath(item.path()), item.line_type, **attributes)
     else:
         raise TypeError(f"Cannot clone item of type {type(item)!r}")
     clone.setPos(item.pos())
     return clone
+
+
+def clone_shapes(items) -> list:
+    """Detached clones of several items, for copy/paste and Ctrl+D. Group
+    ids are remapped to fresh ones (consistently across the batch), so the
+    copies form groups of their own instead of joining the originals' --
+    otherwise selecting a duplicate would also select the original."""
+    fresh_ids: dict[str, str] = {}
+    clones = []
+    for item in items:
+        clone = clone_shape_item(item)
+        clone.group_path = tuple(fresh_ids.setdefault(gid, new_group_id()) for gid in item.group_path)
+        clones.append(clone)
+    return clones
 
 
 def item_geometry_path(item) -> QPainterPath:

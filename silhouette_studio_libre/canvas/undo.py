@@ -28,6 +28,7 @@ class _ShapeState:
     line_type: LineType = field(compare=False)
     line_rgba: int = field(compare=False)
     fill_rgba: int = field(compare=False)
+    group_path: tuple = field(compare=False)
 
 
 def _path_key(path: QPainterPath) -> tuple:
@@ -49,8 +50,8 @@ def capture(scene) -> tuple:
             geometry_key = _path_key(geometry)
         pos = (item.pos().x(), item.pos().y())
         line_rgba, fill_rgba = item.line_color.rgba(), item.fill_color.rgba()
-        key = (kind, geometry_key, pos, item.line_type.value, line_rgba, fill_rgba)
-        states.append(_ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba))
+        key = (kind, geometry_key, pos, item.line_type.value, line_rgba, fill_rgba, item.group_path)
+        states.append(_ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba, item.group_path))
     return tuple(states)
 
 
@@ -64,6 +65,7 @@ def restore(scene, snapshot: tuple) -> None:
             state.line_type,
             line_color=QColor.fromRgba(state.line_rgba),
             fill_color=QColor.fromRgba(state.fill_rgba),
+            group_path=state.group_path,
         )
         item.setPos(*state.pos)
         scene.addItem(item)

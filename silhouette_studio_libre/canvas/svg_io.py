@@ -17,6 +17,10 @@ from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR, item_geometry_path
 
 SSL_MATERIAL_COLOR_ATTR = "data-ssl-material-color"
+# Space-separated group ids, outermost first (see ShapeMixin.group_path).
+# Kept as a flat attribute rather than nested <g> elements so loading
+# doesn't depend on how svgelements flattens groups.
+SSL_GROUPS_ATTR = "data-ssl-groups"
 
 # Holes (a letter "o", a circle subtracted from a square) only survive a
 # round-trip if the fill rule does. SVG's own default is nonzero, so that's
@@ -138,7 +142,8 @@ def load_svg(file_path: str, scene: CanvasScene) -> None:
             line_type = LineType.CUT
         line_color = _parse_svg_color(raw_attrs.get("stroke"), raw_attrs.get("stroke-opacity"), DEFAULT_LINE_COLOR)
         fill_color = _parse_svg_color(raw_attrs.get("fill"), raw_attrs.get("fill-opacity"), DEFAULT_FILL_COLOR)
-        scene.add_path(qpath, line_type, line_color=line_color, fill_color=fill_color)
+        group_path = tuple((raw_attrs.get(SSL_GROUPS_ATTR) or "").split())
+        scene.add_path(qpath, line_type, line_color=line_color, fill_color=fill_color, group_path=group_path)
 
 
 def save_svg(file_path: str, scene: CanvasScene) -> None:
@@ -167,9 +172,10 @@ def save_svg(file_path: str, scene: CanvasScene) -> None:
         fill_rule = _SVG_FILL_RULES[geometry.fillRule()]
         fill_attrs = _color_to_svg_attrs("fill", item.fill_color)
         stroke_attrs = _color_to_svg_attrs("stroke", item.line_color)
+        group_attr = f' {SSL_GROUPS_ATTR}="{" ".join(item.group_path)}"' if item.group_path else ""
         lines.append(
             f'  <path d="{d}" fill-rule="{fill_rule}" {fill_attrs} {stroke_attrs} '
-            f'{SSL_LINE_TYPE_ATTR}="{item.line_type.value}" />'
+            f'{SSL_LINE_TYPE_ATTR}="{item.line_type.value}"{group_attr} />'
         )
     lines.append("</svg>")
     FilePath(file_path).write_text("\n".join(lines), encoding="utf-8")

@@ -23,6 +23,38 @@ class CanvasScene(QGraphicsScene):
         super().__init__(parent)
         self.mat = MatBackgroundItem(*DEFAULT_MAT_SIZE_MM, title=DEFAULT_MAT_TITLE)
         self.addItem(self.mat)
+        self._previous_selection: set = set()
+        self._expanding_selection = False
+        # Connected first, so every other listener sees the expanded result.
+        self.selectionChanged.connect(self._select_whole_groups)
+
+    # -- groups ---------------------------------------------------------------
+
+    def group_members(self, group_id: str) -> list:
+        """Every shape in the outermost group group_id."""
+        return [item for item in self.shape_items() if item.group_path[:1] == (group_id,)]
+
+    def _select_whole_groups(self) -> None:
+        """Keep groups selected or deselected as a whole.
+
+        Diffed against the previous selection, so deselecting one member
+        (Ctrl+click) deselects its group rather than the rest of the group
+        immediately re-selecting it.
+        """
+        if self._expanding_selection:
+            return
+        current = {item for item in self.selectedItems() if hasattr(item, "group_path")}
+        added = current - self._previous_selection
+        removed = self._previous_selection - current
+        self._expanding_selection = True
+        try:
+            for item, selected in [*((item, False) for item in removed), *((item, True) for item in added)]:
+                if item.group_path:
+                    for member in self.group_members(item.group_path[0]):
+                        member.setSelected(selected)
+        finally:
+            self._expanding_selection = False
+        self._previous_selection = {item for item in self.selectedItems() if hasattr(item, "group_path")}
 
     def drawBackground(self, painter, rect) -> None:
         # Explicit fill instead of relying on the view/OS palette, which is
@@ -35,18 +67,18 @@ class CanvasScene(QGraphicsScene):
         for item in self.shape_items():
             self.removeItem(item)
 
-    def add_rect(self, rect, line_type: LineType = LineType.CUT, **color_kwargs) -> RectShapeItem:
-        item = RectShapeItem(rect, line_type, **color_kwargs)
+    def add_rect(self, rect, line_type: LineType = LineType.CUT, **attributes) -> RectShapeItem:
+        item = RectShapeItem(rect, line_type, **attributes)
         self.addItem(item)
         return item
 
-    def add_ellipse(self, rect, line_type: LineType = LineType.CUT, **color_kwargs) -> EllipseShapeItem:
-        item = EllipseShapeItem(rect, line_type, **color_kwargs)
+    def add_ellipse(self, rect, line_type: LineType = LineType.CUT, **attributes) -> EllipseShapeItem:
+        item = EllipseShapeItem(rect, line_type, **attributes)
         self.addItem(item)
         return item
 
-    def add_path(self, path, line_type: LineType = LineType.CUT, **color_kwargs) -> PathShapeItem:
-        item = PathShapeItem(path, line_type, **color_kwargs)
+    def add_path(self, path, line_type: LineType = LineType.CUT, **attributes) -> PathShapeItem:
+        item = PathShapeItem(path, line_type, **attributes)
         self.addItem(item)
         return item
 

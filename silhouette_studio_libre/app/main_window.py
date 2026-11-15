@@ -414,6 +414,16 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
         for label, shortcut, slot in (
+            ("Group", QKeySequence("Ctrl+G"), self.view.group_selection),
+            ("Ungroup", QKeySequence("Ctrl+Shift+G"), self.view.ungroup_selection),
+        ):
+            action = QAction(label, self)
+            action.setShortcut(shortcut)
+            action.triggered.connect(slot)
+            menu.addAction(action)
+
+        menu.addSeparator()
+        for label, shortcut, slot in (
             ("Flip Horizontal", QKeySequence("H"), lambda: self.view.flip_selection(horizontal=True)),
             ("Flip Vertical", QKeySequence("V"), lambda: self.view.flip_selection(horizontal=False)),
             ("Rotate 90° Clockwise", QKeySequence("Ctrl+R"), lambda: self.view.rotate_selection(90)),

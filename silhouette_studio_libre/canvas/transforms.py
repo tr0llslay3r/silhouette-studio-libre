@@ -75,9 +75,10 @@ def transform_items(items, transform: QTransform) -> list[tuple]:
         if isinstance(item, PathShapeItem):
             item.setPath(item.mapFromScene(path))
         else:
-            replacements.append(
-                (item, PathShapeItem(path, item.line_type, line_color=item.line_color, fill_color=item.fill_color))
+            replacement = PathShapeItem(
+                path, item.line_type, line_color=item.line_color, fill_color=item.fill_color, group_path=item.group_path
             )
+            replacements.append((item, replacement))
     return replacements
 
 
