@@ -3,3 +3,4 @@ pyusb
 svgelements
 numpy
 potracer
+ezdxf

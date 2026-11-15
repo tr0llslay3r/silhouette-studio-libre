@@ -639,22 +639,39 @@ class CanvasView(QGraphicsView):
         self.history.record("Fragment")
         return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
 
-    def add_imported_path(self, path: QPainterPath):
-        """Add a traced contour (already in mm), centered on the mat and
-        scaled down to fit if it's larger than 90% of it. Returns the new
-        shape and whether it had to be scaled down."""
+    def add_imported_paths(self, paths: list[QPainterPath], label: str, scale_to_fit: bool):
+        """Add imported shapes (already in mm) as one unit, centered on the
+        mat. Several shapes are grouped so the drawing moves as a whole.
+
+        scale_to_fit shrinks anything larger than 90% of the mat -- right
+        for a traced image, whose size is only a guess from its dpi, wrong
+        for a DXF, whose dimensions are exact and must stay 1:1.
+
+        Returns (items, scaled_down, fits_on_mat).
+        """
         mat_width, mat_height = self.scene().mat.size_mm()
-        bounds = path.boundingRect()
-        scale = min(1.0, 0.9 * mat_width / max(bounds.width(), 1e-9), 0.9 * mat_height / max(bounds.height(), 1e-9))
+        bounds = paths[0].boundingRect()
+        for path in paths[1:]:
+            bounds = bounds.united(path.boundingRect())
+        scale = 1.0
+        if scale_to_fit:
+            scale = min(1.0, 0.9 * mat_width / max(bounds.width(), 1e-9), 0.9 * mat_height / max(bounds.height(), 1e-9))
         placement = (
             QTransform.fromTranslate(-bounds.center().x(), -bounds.center().y())
             * QTransform.fromScale(scale, scale)
             * QTransform.fromTranslate(mat_width / 2, mat_height / 2)
         )
-        item = self.scene().add_path(placement.map(path), self.default_line_type, **self._default_color_kwargs())
-        self._select_only([item])
-        self.history.record("Import image")
-        return item, scale < 1.0
+        group_path = (new_group_id(),) if len(paths) > 1 else ()
+        items = [
+            self.scene().add_path(
+                placement.map(path), self.default_line_type, group_path=group_path, **self._default_color_kwargs()
+            )
+            for path in paths
+        ]
+        self._select_only(items)
+        self.history.record(label)
+        fits_on_mat = bounds.width() * scale <= mat_width and bounds.height() * scale <= mat_height
+        return items, scale < 1.0, fits_on_mat
 
     def add_offset(self, distance: float, round_corners: bool = True):
         """Add one new shape outlining the selection offset by distance mm

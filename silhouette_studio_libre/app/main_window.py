@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from silhouette_studio_libre.app.color_button import ColorButton
 from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
+from silhouette_studio_libre.canvas.dxf_io import DxfReadError, read_dxf
 from silhouette_studio_libre.canvas.tracing import TraceOptions, image_size_mm, trace_image
 from silhouette_studio_libre.canvas.boolean_ops import BOOLEAN_OP_LABELS, BooleanOp
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
@@ -326,7 +327,7 @@ class MainWindow(QMainWindow):
 
         add("New", QKeySequence.StandardKey.New, self._on_new)
         add("Open...", QKeySequence.StandardKey.Open, self._on_open)
-        add("Import Image...", QKeySequence("Ctrl+I"), self._on_import_image)
+        add("Import (Image / DXF)...", QKeySequence("Ctrl+I"), self._on_import)
         add("Save", QKeySequence.StandardKey.Save, self._save)
         add("Save As...", QKeySequence("Ctrl+Shift+S"), self._save_as)
         menu.addSeparator()
@@ -633,12 +634,43 @@ class MainWindow(QMainWindow):
         self.view.history.reset()
         self._mark_saved()
 
-    def _on_import_image(self) -> None:
+    def _on_import(self) -> None:
+        images = "*.png *.jpg *.jpeg *.bmp *.gif *.webp"
         path, _ = QFileDialog.getOpenFileName(
-            self, "Import image", "", "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
+            self,
+            "Import",
+            "",
+            f"Images and DXF drawings ({images} *.dxf);;Images ({images});;DXF drawings (*.dxf)",
         )
-        if path:
+        if not path:
+            return
+        if path.lower().endswith(".dxf"):
+            self.import_dxf_file(path)
+        else:
             self._import_image_file(path)
+
+    def import_dxf_file(self, path: str) -> bool:
+        """Import a DXF 1:1 in its own units, centered on the mat and grouped."""
+        try:
+            drawing = read_dxf(path)
+        except DxfReadError as error:
+            QMessageBox.warning(self, "Import DXF", f"Could not read {os.path.basename(path)}:\n{error}")
+            return False
+        if not drawing.paths:
+            self.statusBar().showMessage("Import DXF: no cuttable geometry found in the file.", 8000)
+            return False
+
+        items, _, fits_on_mat = self.view.add_imported_paths(drawing.paths, "Import DXF", scale_to_fit=False)
+        size = group_scene_rect(items)
+        parts = [f"Imported {len(items)} shape{'s' if len(items) != 1 else ''}: "
+                 f"{size.width():.1f} × {size.height():.1f} mm (units: {drawing.unit_name})"]
+        if drawing.skipped:
+            skipped = ", ".join(f"{count}× {kind}" for kind, count in sorted(drawing.skipped.items()))
+            parts.append(f"skipped {skipped}")
+        if not fits_on_mat:
+            parts.append("WARNING: larger than the mat/roll")
+        self.statusBar().showMessage(" -- ".join(parts), 15000)
+        return True
 
     def _import_image_file(self, path: str) -> None:
         image = QImage(path)
@@ -658,8 +690,10 @@ class MainWindow(QMainWindow):
             return False
         width_mm, _ = image_size_mm(image)
         mm_per_px = width_mm / image.width()
-        item, scaled_down = self.view.add_imported_path(QTransform.fromScale(mm_per_px, mm_per_px).map(contour))
-        size = group_scene_rect([item])
+        items, scaled_down, _ = self.view.add_imported_paths(
+            [QTransform.fromScale(mm_per_px, mm_per_px).map(contour)], "Import image", scale_to_fit=True
+        )
+        size = group_scene_rect(items)
         note = " (scaled down to fit the mat)" if scaled_down else ""
         self.statusBar().showMessage(f"Imported contour: {size.width():.1f} × {size.height():.1f} mm{note}", 8000)
         return True
