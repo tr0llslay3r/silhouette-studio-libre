@@ -6,3 +6,10 @@ venv/
 build/
 dist/
 .DS_Store
+
+# makepkg build artifacts
+packaging/arch/*/src/
+packaging/arch/*/pkg/
+packaging/arch/*/*.pkg.tar.*
+packaging/arch/*/*.tar.gz
+packaging/arch/silhouette-studio-libre/silhouette-studio-libre/

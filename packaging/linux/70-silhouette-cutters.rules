@@ -1,0 +1,10 @@
+# Silhouette cutting plotters (Cameo, Portrait, Curio) for Silhouette Studio Libre.
+#
+# "uaccess" grants the user logged in at the local seat access to the
+# device, so cutting works without root and without adding anyone to a
+# group. It must be applied before 73-seat-late.rules, hence the 70- prefix.
+
+# Graphtec's vendor id, used by the Cameo 1-5, Portrait 1-4 and Curio
+SUBSYSTEM=="usb", ATTR{idVendor}=="0b4d", TAG+="uaccess"
+# Cameo 5 Alpha
+SUBSYSTEM=="usb", ATTR{idVendor}=="3844", TAG+="uaccess"

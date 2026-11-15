@@ -703,11 +703,32 @@ class MainWindow(QMainWindow):
             return
         path, _ = QFileDialog.getOpenFileName(self, "Open project", "", "SVG files (*.svg)")
         if path:
+            self.open_project_file(path)
+
+    def open_project_file(self, path: str) -> bool:
+        try:
             open_project(path, self.scene)
-            self.current_file_path = path
-            self._sync_media_controls_from_scene()
-            self.view.history.reset()
-            self._mark_saved()
+        # A file from outside the app: report what's wrong rather than crash.
+        # (xml ParseError is a SyntaxError subclass.)
+        except (OSError, ValueError, SyntaxError) as error:
+            QMessageBox.warning(self, "Open project", f"Could not open {os.path.basename(path)}:\n{error}")
+            return False
+        self.current_file_path = path
+        self._sync_media_controls_from_scene()
+        self.view.history.reset()
+        self._mark_saved()
+        return True
+
+    def open_from_command_line(self, path: str) -> None:
+        """What "Open with..." in a file manager ends up calling: projects
+        (.svg) are opened, DXF drawings and images are imported."""
+        lower = path.lower()
+        if lower.endswith(".svg"):
+            self.open_project_file(path)
+        elif lower.endswith(".dxf"):
+            self.import_dxf_file(path)
+        else:
+            self._import_image_file(path)
 
     def _save(self) -> bool:
         if not self.current_file_path:

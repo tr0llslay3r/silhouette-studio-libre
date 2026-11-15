@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "silhouette-studio-libre"
+version = "0.1.0"
+description = "Local-only, native Linux cutting-design app for the Silhouette Cameo 4"
+readme = "README.md"
+license = "GPL-2.0-only"
+license-files = ["LICENSE", "NOTICE.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6",
+    "pyusb",
+    "svgelements",
+    "numpy",
+    "potracer",
+    "ezdxf",
+]
+
+[project.gui-scripts]
+silhouette-studio-libre = "silhouette_studio_libre.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["silhouette_studio_libre*"]
+
+[tool.setuptools.package-data]
+silhouette_studio_libre = ["resources/*"]

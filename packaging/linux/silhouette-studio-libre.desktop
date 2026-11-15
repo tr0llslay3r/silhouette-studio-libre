@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Silhouette Studio Libre
+GenericName=Cutting Plotter Design
+Comment=Design and cut for the Silhouette Cameo, fully local
+Exec=silhouette-studio-libre %f
+Icon=silhouette-studio-libre
+Terminal=false
+Categories=Graphics;VectorGraphics;
+Keywords=cutter;plotter;vinyl;silhouette;cameo;cricut;sticker;
+MimeType=image/svg+xml;image/vnd.dxf;image/png;image/jpeg;
+StartupWMClass=silhouette-studio-libre

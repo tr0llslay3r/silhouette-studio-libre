@@ -17,10 +17,33 @@ dependency: no account, no online library, no telemetry.
 
 ## Status
 
-Vector canvas is working: draw/select/resize rectangles, ellipses and paths, tag each
-one with a line type (Cut/Score/Draw/No-cut), and save/load projects as SVG. Device
-support (actually driving a Cameo 4) is deferred until the hardware is available --
-see the plan for the current build order.
+The design side is in place:
+
+- Drawing: rectangle, ellipse, freehand, Bézier pen, text (converted to outlines),
+  node editing of any shape
+- Editing: move/resize (Shift keeps proportions), multi-selection, groups, flip,
+  rotate, exact mm position/size, arrow-key nudging, align/distribute, stacking order,
+  copy/paste/duplicate, undo/redo
+- Shape operations: weld, subtract, intersect, exclude, fragment, offset
+- Cut line types (cut/score/draw/no-cut), fill and line colors, mat or roll media with
+  its own material color
+- Import: images with automatic contour tracing (PNG transparency is detected), DXF
+  at exact 1:1 size
+- Projects are plain SVG files
+
+Not yet: actually sending a job to the Cameo (waiting for hardware access to test).
+
+## Install (Arch / CachyOS)
+
+```sh
+paru -S python-ezdxf python-svgelements                       # dependencies from the AUR
+(cd packaging/arch/python-potracer && makepkg -si)            # not packaged anywhere else
+(cd packaging/arch/silhouette-studio-libre && makepkg -si)    # builds the committed state of this checkout
+```
+
+This installs the `silhouette-studio-libre` command, a start-menu entry with icon
+("Open with" works for `.svg` projects, `.dxf` drawings and images), and a udev rule
+so the cutter can be used without root. Replug the cutter once after installing.
 
 ## Development
 

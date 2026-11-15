@@ -1,0 +1,58 @@
+# Builds the committed state of this very checkout -- the repository is
+# private, so there's no public tarball to point at.
+#
+#   paru -S python-ezdxf python-svgelements          # AUR dependencies
+#   (cd ../python-potracer && makepkg -si)            # not packaged anywhere
+#   makepkg -si
+pkgname=silhouette-studio-libre
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local-only, native Linux cutting-design app for the Silhouette Cameo 4"
+arch=('any')
+url="https://github.com/tr0llslay3r/silhouette-studio-libre"
+license=('GPL-2.0-only')
+depends=(
+  'python'
+  'pyside6'
+  'python-numpy'
+  'python-pyusb'
+  'python-svgelements'  # AUR
+  'python-ezdxf'        # AUR
+  'python-potracer'     # ../python-potracer
+)
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+checkdepends=('python-pytest')
+install=silhouette-studio-libre.install
+source=("${pkgname}::git+file://${startdir%/packaging/arch/${pkgname}}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  local version
+  version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+  printf "%s.r%s.%s" "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "$pkgname"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname"
+  # The app writes its material presets under $HOME; keep the test run
+  # out of the real one.
+  HOME="$srcdir/test-home" QT_QPA_PLATFORM=offscreen python -m pytest tests -q
+}
+
+package() {
+  cd "$pkgname"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 packaging/linux/silhouette-studio-libre.desktop \
+    "$pkgdir/usr/share/applications/silhouette-studio-libre.desktop"
+  install -Dm644 silhouette_studio_libre/resources/icon.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/silhouette-studio-libre.svg"
+  install -Dm644 packaging/linux/70-silhouette-cutters.rules \
+    "$pkgdir/usr/lib/udev/rules.d/70-silhouette-cutters.rules"
+  install -Dm644 NOTICE.md "$pkgdir/usr/share/licenses/$pkgname/NOTICE.md"
+}

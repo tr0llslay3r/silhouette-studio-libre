@@ -1,0 +1,4 @@
+post_install() {
+  echo ">>> If your Silhouette cutter is already plugged in, unplug and replug it once"
+  echo ">>> so the new udev rule gives you access without root."
+}
