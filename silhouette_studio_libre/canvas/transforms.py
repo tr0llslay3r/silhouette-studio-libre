@@ -8,6 +8,8 @@ computing new scene-space geometry and mapping it back into each item's
 local coordinates.
 """
 
+from enum import Enum
+
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QTransform
 
@@ -80,6 +82,55 @@ def transform_items(items, transform: QTransform) -> list[tuple]:
             )
             replacements.append((item, replacement))
     return replacements
+
+
+class Alignment(Enum):
+    LEFT = "left"
+    H_CENTER = "h_center"
+    RIGHT = "right"
+    TOP = "top"
+    V_CENTER = "v_center"
+    BOTTOM = "bottom"
+
+
+def align_units(units: list[list], alignment: Alignment, reference: QRectF) -> None:
+    """Move each unit (a list of items that moves as one -- a group, or a
+    single shape) so the given edge/center lines up with reference."""
+    for unit in units:
+        rect = group_scene_rect(unit)
+        dx = {
+            Alignment.LEFT: reference.left() - rect.left(),
+            Alignment.H_CENTER: reference.center().x() - rect.center().x(),
+            Alignment.RIGHT: reference.right() - rect.right(),
+        }.get(alignment, 0.0)
+        dy = {
+            Alignment.TOP: reference.top() - rect.top(),
+            Alignment.V_CENTER: reference.center().y() - rect.center().y(),
+            Alignment.BOTTOM: reference.bottom() - rect.bottom(),
+        }.get(alignment, 0.0)
+        for item in unit:
+            item.moveBy(dx, dy)
+
+
+def distribute_units(units: list[list], horizontal: bool) -> None:
+    """Equal gaps between neighbouring units; the outermost two stay put.
+    Gaps rather than evenly spaced centers, since what matters when nesting
+    shapes on material is the spacing between them."""
+    if len(units) < 3:
+        return
+    start, size = (QRectF.left, QRectF.width) if horizontal else (QRectF.top, QRectF.height)
+    rects = {id(unit): group_scene_rect(unit) for unit in units}
+    ordered = sorted(units, key=lambda unit: start(rects[id(unit)]))
+    first, last = rects[id(ordered[0])], rects[id(ordered[-1])]
+    span = start(last) + size(last) - start(first)
+    gap = (span - sum(size(rects[id(unit)]) for unit in ordered)) / (len(ordered) - 1)
+
+    position = start(first)
+    for unit in ordered:
+        delta = position - start(rects[id(unit)])
+        for item in unit:
+            item.moveBy(delta, 0) if horizontal else item.moveBy(0, delta)
+        position += size(rects[id(unit)]) + gap
 
 
 def about_center(center, transform: QTransform) -> QTransform:

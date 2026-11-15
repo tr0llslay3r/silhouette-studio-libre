@@ -24,7 +24,15 @@ from silhouette_studio_libre.canvas.shapes import (
 )
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
-from silhouette_studio_libre.canvas.transforms import about_center, group_scene_rect, set_group_rect, transform_items
+from silhouette_studio_libre.canvas.transforms import (
+    Alignment,
+    about_center,
+    align_units,
+    distribute_units,
+    group_scene_rect,
+    set_group_rect,
+    transform_items,
+)
 from silhouette_studio_libre.canvas.undo import UndoHistory
 
 # How far apart (mm) successive Ctrl+D duplicates or Ctrl+V pastes land, so
@@ -318,6 +326,33 @@ class CanvasView(QGraphicsView):
         set_group_rect(items, rect)
         self.selection_controller.refresh()
         self.history.record("Transform")
+
+    def selection_units(self) -> list[list]:
+        """The selection split into things that move as one: each outermost
+        group is one unit, each ungrouped shape is its own."""
+        units: dict = {}
+        for item in self.selected_shapes_bottom_to_top():
+            units.setdefault(item.group_path[0] if item.group_path else id(item), []).append(item)
+        return list(units.values())
+
+    def align_selection(self, alignment: Alignment) -> None:
+        """Align units to each other -- or, with just one unit selected, to
+        the mat/roll, which is how you center a design on the material."""
+        units = self.selection_units()
+        if not units:
+            return
+        if len(units) == 1:
+            reference = QRectF(0, 0, *self.scene().mat.size_mm())
+        else:
+            reference = group_scene_rect([item for unit in units for item in unit])
+        align_units(units, alignment, reference)
+        self.selection_controller.refresh()
+        self.history.record("Align")
+
+    def distribute_selection(self, horizontal: bool) -> None:
+        distribute_units(self.selection_units(), horizontal)
+        self.selection_controller.refresh()
+        self.history.record("Distribute")
 
     def flip_selection(self, horizontal: bool) -> None:
         """Mirror the selection as a whole, about its own center -- e.g.

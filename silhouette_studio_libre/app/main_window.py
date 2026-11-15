@@ -33,7 +33,7 @@ from silhouette_studio_libre.canvas.mat import (
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
-from silhouette_studio_libre.canvas.transforms import group_scene_rect
+from silhouette_studio_libre.canvas.transforms import Alignment, group_scene_rect
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
 from silhouette_studio_libre.materials.presets import load_presets
 from silhouette_studio_libre.project.io import PROJECT_EXTENSION, open_project, save_project
@@ -411,6 +411,27 @@ class MainWindow(QMainWindow):
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(slot)
             menu.addAction(action)
+
+        align_menu = menu.addMenu("Align && Distribute")
+        align_menu.setToolTipsVisible(True)
+        for label, alignment in (
+            ("Align Left", Alignment.LEFT),
+            ("Align Center", Alignment.H_CENTER),
+            ("Align Right", Alignment.RIGHT),
+            ("Align Top", Alignment.TOP),
+            ("Align Middle", Alignment.V_CENTER),
+            ("Align Bottom", Alignment.BOTTOM),
+        ):
+            action = QAction(label, self)
+            action.setToolTip("Aligns to each other -- or to the mat, if only one shape/group is selected")
+            action.triggered.connect(lambda _checked=False, alignment=alignment: self.view.align_selection(alignment))
+            align_menu.addAction(action)
+        align_menu.addSeparator()
+        for label, horizontal in (("Distribute Horizontally", True), ("Distribute Vertically", False)):
+            action = QAction(label, self)
+            action.setToolTip("Equal gaps between three or more shapes/groups")
+            action.triggered.connect(lambda _checked=False, horizontal=horizontal: self.view.distribute_selection(horizontal))
+            align_menu.addAction(action)
 
         menu.addSeparator()
         for label, shortcut, slot in (
