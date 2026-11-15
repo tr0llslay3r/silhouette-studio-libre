@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
         self._build_media_dock()
         self._build_materials_dock()
         self._build_menu()
+        self._build_edit_menu()
 
         # Syncs the scene rect to the media dock's initial selection (a
         # mat preset by default), which also matches the scene's own
@@ -231,6 +232,26 @@ class MainWindow(QMainWindow):
         quit_action = QAction("Quit", self)
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
+
+    # -- menu: copy/paste/duplicate ------------------------------------------
+
+    def _build_edit_menu(self) -> None:
+        menu = self.menuBar().addMenu("Edit")
+
+        copy_action = QAction("Copy", self)
+        copy_action.setShortcut(QKeySequence.StandardKey.Copy)
+        copy_action.triggered.connect(self.view.copy_selection)
+        menu.addAction(copy_action)
+
+        paste_action = QAction("Paste", self)
+        paste_action.setShortcut(QKeySequence.StandardKey.Paste)
+        paste_action.triggered.connect(self.view.paste_clipboard)
+        menu.addAction(paste_action)
+
+        duplicate_action = QAction("Duplicate", self)
+        duplicate_action.setShortcut(QKeySequence("Ctrl+D"))
+        duplicate_action.triggered.connect(self.view.duplicate_selection)
+        menu.addAction(duplicate_action)
 
     def _on_new(self) -> None:
         self.scene.clear_shapes()

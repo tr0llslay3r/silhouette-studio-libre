@@ -7,8 +7,13 @@ from PySide6.QtWidgets import QGraphicsView
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
+from silhouette_studio_libre.canvas.shapes import clone_shape_item
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
+
+# How far apart (mm) successive Ctrl+D duplicates or Ctrl+V pastes land, so
+# they don't stack exactly on top of the original and go unnoticed.
+_DUPLICATE_OFFSET_MM = 10.0
 
 
 class Tool(Enum):
@@ -35,6 +40,8 @@ class CanvasView(QGraphicsView):
         self.selection_controller = SelectionHandleController(scene)
         self._draw_start: QPointF | None = None
         self._draw_item = None
+        self._clipboard: list = []
+        self._paste_count = 0
 
     def fit_mat(self) -> None:
         """Frame the whole mat in the viewport, with a little breathing
@@ -125,6 +132,48 @@ class CanvasView(QGraphicsView):
         self.scene().clearSelection()
         item.setSelected(True)
         return item
+
+    # -- copy / paste / duplicate -----------------------------------------
+
+    def _select_only(self, items: list) -> None:
+        self.scene().clearSelection()
+        for item in items:
+            item.setSelected(True)
+
+    def copy_selection(self) -> None:
+        selected = [item for item in self.scene().selectedItems() if hasattr(item, "line_type")]
+        if not selected:
+            return
+        self._clipboard = [clone_shape_item(item) for item in selected]
+        self._paste_count = 0
+
+    def paste_clipboard(self) -> None:
+        if not self._clipboard:
+            return
+        self._paste_count += 1
+        offset = QPointF(_DUPLICATE_OFFSET_MM, _DUPLICATE_OFFSET_MM) * self._paste_count
+        pasted = []
+        for template in self._clipboard:
+            clone = clone_shape_item(template)
+            clone.setPos(clone.pos() + offset)
+            self.scene().addItem(clone)
+            pasted.append(clone)
+        self._select_only(pasted)
+
+    def duplicate_selection(self) -> None:
+        """Ctrl+D: clone the current selection in place, independent of
+        whatever is (or isn't) on the clipboard."""
+        selected = [item for item in self.scene().selectedItems() if hasattr(item, "line_type")]
+        if not selected:
+            return
+        offset = QPointF(_DUPLICATE_OFFSET_MM, _DUPLICATE_OFFSET_MM)
+        duplicates = []
+        for item in selected:
+            clone = clone_shape_item(item)
+            clone.setPos(clone.pos() + offset)
+            self.scene().addItem(clone)
+            duplicates.append(clone)
+        self._select_only(duplicates)
 
     # -- zoom -------------------------------------------------------------
 

@@ -6,8 +6,8 @@ actually happen on the cutter -- there is no separate "assign a color, hope
 it maps to the right action" step like in Silhouette Studio.
 """
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPen
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
 
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_COLORS, LineType
@@ -65,6 +65,24 @@ class PathShapeItem(ShapeMixin, QGraphicsPathItem):
     def __init__(self, path, line_type: LineType = LineType.CUT):
         QGraphicsPathItem.__init__(self, path)
         ShapeMixin.__init__(self, line_type)
+
+
+def clone_shape_item(item):
+    """A detached copy of item (same class, geometry, position and line
+    type), not yet added to any scene. Used for both copy/paste (the
+    clipboard holds detached clones; pasting clones them again, since one
+    item instance can only ever belong to one scene) and Ctrl+D duplicate.
+    """
+    if isinstance(item, RectShapeItem):
+        clone = RectShapeItem(QRectF(item.rect()), item.line_type)
+    elif isinstance(item, EllipseShapeItem):
+        clone = EllipseShapeItem(QRectF(item.rect()), item.line_type)
+    elif isinstance(item, PathShapeItem):
+        clone = PathShapeItem(QPainterPath(item.path()), item.line_type)
+    else:
+        raise TypeError(f"Cannot clone item of type {type(item)!r}")
+    clone.setPos(item.pos())
+    return clone
 
 
 def scene_geometry_rect(item):
