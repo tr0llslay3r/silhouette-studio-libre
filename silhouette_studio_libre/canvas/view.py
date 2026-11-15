@@ -9,6 +9,7 @@ from silhouette_studio_libre.canvas.boolean_ops import (
     BooleanOp,
     BooleanOutcome,
     combine,
+    fragment,
     has_open_subpath,
 )
 from silhouette_studio_libre.canvas.line_type import LineType
@@ -232,6 +233,35 @@ class CanvasView(QGraphicsView):
         )
         self._select_only([combined])
         self.history.record(BOOLEAN_OP_LABELS[op])
+        return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
+
+    def apply_fragment(self) -> BooleanOutcome:
+        """Replace the selected shapes with every separate piece their
+        overlaps form. Each piece keeps the style of the topmost shape
+        covering it, so the result looks the same as before -- just cut
+        apart."""
+        items = self.selected_shapes_bottom_to_top()
+        if len(items) < 2:
+            return BooleanOutcome(applied=False, closed_open_paths=False)
+
+        paths = [item_geometry_path(item) for item in items]
+        closed_open_paths = any(has_open_subpath(path) for path in paths)
+        pieces = fragment(paths)
+        if not pieces:
+            return BooleanOutcome(applied=False, closed_open_paths=closed_open_paths)
+
+        for item in items:
+            self.scene().removeItem(item)
+        new_items = []
+        for path, owner in pieces:
+            source = items[owner]
+            new_items.append(
+                self.scene().add_path(
+                    path, source.line_type, line_color=source.line_color, fill_color=source.fill_color
+                )
+            )
+        self._select_only(new_items)
+        self.history.record("Fragment")
         return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
 
     # -- zoom -------------------------------------------------------------

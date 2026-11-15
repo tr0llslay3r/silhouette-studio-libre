@@ -352,24 +352,35 @@ class MainWindow(QMainWindow):
             bar.addAction(action)
             self.boolean_actions[op] = action
 
+        menu.addSeparator()
+        bar.addSeparator()
+        self.fragment_action = QAction("Fragment", self)
+        fragment_tip = "Split the selected shapes into separate pieces along every overlap"
+        self.fragment_action.setToolTip(fragment_tip)
+        self.fragment_action.setStatusTip(fragment_tip)
+        self.fragment_action.triggered.connect(self._on_fragment)
+        menu.addAction(self.fragment_action)
+        bar.addAction(self.fragment_action)
+
         self.scene.selectionChanged.connect(self._update_boolean_actions)
         self._update_boolean_actions()
 
     def _update_boolean_actions(self) -> None:
         enabled = len(self.view.selected_shapes_bottom_to_top()) >= 2
-        for action in self.boolean_actions.values():
+        for action in [*self.boolean_actions.values(), self.fragment_action]:
             action.setEnabled(enabled)
 
     def _on_boolean(self, op: BooleanOp) -> None:
-        outcome = self.view.apply_boolean(op)
+        self._report_outcome(BOOLEAN_OP_LABELS[op], self.view.apply_boolean(op))
+
+    def _on_fragment(self) -> None:
+        self._report_outcome("Fragment", self.view.apply_fragment())
+
+    def _report_outcome(self, label: str, outcome) -> None:
         if not outcome.applied:
-            self.statusBar().showMessage(
-                f"{BOOLEAN_OP_LABELS[op]}: the result would be empty -- do the shapes overlap?", 5000
-            )
+            self.statusBar().showMessage(f"{label}: the result would be empty -- do the shapes overlap?", 5000)
         elif outcome.closed_open_paths:
-            self.statusBar().showMessage(
-                f"{BOOLEAN_OP_LABELS[op]}: open paths were treated as closed. Ctrl+Z to undo.", 5000
-            )
+            self.statusBar().showMessage(f"{label}: open paths were treated as closed. Ctrl+Z to undo.", 5000)
 
     def _on_new(self) -> None:
         self.scene.clear_shapes()

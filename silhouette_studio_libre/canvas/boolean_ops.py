@@ -10,7 +10,12 @@ skia-pathops keeps curves and would be the drop-in replacement here.
 from dataclasses import dataclass
 from enum import Enum
 
-from PySide6.QtGui import QPainterPath
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QPainterPath, QPolygonF
+
+# Fragments thinner than this are float noise from the curve flattening
+# along shared edges, not real pieces anyone would want to cut.
+_MIN_FRAGMENT_AREA_MM2 = 0.01
 
 
 class BooleanOp(Enum):
@@ -56,6 +61,112 @@ def combine(paths: list[QPainterPath], op: BooleanOp) -> QPainterPath:
         else:
             result = result.united(path).subtracted(result.intersected(path))
     return result.simplified()
+
+
+def fragment(paths: list[QPainterPath]) -> list[tuple[QPainterPath, int]]:
+    """Split overlapping paths (ordered bottom-to-top) into every distinct
+    region they form, each as its own piece.
+
+    Returns (piece, owner) pairs, where owner is the index of the topmost
+    input path covering that piece -- the one whose color you saw there on
+    screen before fragmenting. Disconnected parts of a region become
+    separate pieces; holes stay attached to the outline around them.
+    """
+    if len(paths) < 2:
+        raise ValueError("fragment() needs at least two paths")
+
+    pieces: list[tuple[QPainterPath, int]] = []
+    for index, path in enumerate(paths):
+        updated = []
+        remainder = path
+        for piece, owner in pieces:
+            overlap = piece.intersected(path)
+            outside = piece.subtracted(path)
+            if not overlap.isEmpty():
+                updated.append((overlap, index))
+            if not outside.isEmpty():
+                updated.append((outside, owner))
+            remainder = remainder.subtracted(piece)
+        if not remainder.isEmpty():
+            updated.append((remainder, index))
+        pieces = updated
+
+    return [
+        (component, owner)
+        for piece, owner in pieces
+        for component in split_components(piece.simplified())
+    ]
+
+
+def split_components(path: QPainterPath) -> list[QPainterPath]:
+    """Split a path into its separate pieces, keeping each hole with the
+    outline that surrounds it.
+
+    Every closed ring's nesting depth (how many other rings contain it)
+    decides its role: even depth is an outline, odd depth is a hole in the
+    ring one level up that contains it.
+    """
+    rings = _rings(path)
+    polygons = [ring.toFillPolygon() for ring in rings]
+    depths = [
+        sum(
+            1
+            for j, other in enumerate(polygons)
+            if j != i and other.containsPoint(polygons[i][0], Qt.FillRule.OddEvenFill)
+        )
+        for i in range(len(rings))
+    ]
+
+    components = []
+    for i, ring in enumerate(rings):
+        if depths[i] % 2:
+            continue
+        holes = [
+            j
+            for j in range(len(rings))
+            if depths[j] == depths[i] + 1 and polygons[i].containsPoint(polygons[j][0], Qt.FillRule.OddEvenFill)
+        ]
+        area = abs(_shoelace(polygons[i])) - sum(abs(_shoelace(polygons[j])) for j in holes)
+        if area < _MIN_FRAGMENT_AREA_MM2:
+            continue
+        component = QPainterPath()
+        component.setFillRule(Qt.FillRule.OddEvenFill)
+        component.addPath(ring)
+        for j in holes:
+            component.addPath(rings[j])
+        components.append(component)
+    return components
+
+
+def _rings(path: QPainterPath) -> list[QPainterPath]:
+    rings = []
+    current = None
+    i = 0
+    count = path.elementCount()
+    while i < count:
+        el = path.elementAt(i)
+        if el.type == QPainterPath.ElementType.MoveToElement:
+            if current is not None and current.elementCount() > 1:
+                current.closeSubpath()
+                rings.append(current)
+            current = QPainterPath(QPointF(el.x, el.y))
+            i += 1
+        elif el.type == QPainterPath.ElementType.CurveToElement:
+            c2, end = path.elementAt(i + 1), path.elementAt(i + 2)
+            current.cubicTo(el.x, el.y, c2.x, c2.y, end.x, end.y)
+            i += 3
+        else:
+            current.lineTo(el.x, el.y)
+            i += 1
+    if current is not None and current.elementCount() > 1:
+        current.closeSubpath()
+        rings.append(current)
+    return rings
+
+
+def _shoelace(polygon: QPolygonF) -> float:
+    points = [polygon[k] for k in range(polygon.size())]
+    return 0.5 * sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(points, points[1:] + points[:1]))
 
 
 def has_open_subpath(path: QPainterPath, tolerance: float = 1e-6) -> bool:

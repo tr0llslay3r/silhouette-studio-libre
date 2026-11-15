@@ -2,7 +2,7 @@ from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QPainterPath
 
 from silhouette_studio_libre.app.main_window import MainWindow
-from silhouette_studio_libre.canvas.boolean_ops import BooleanOp, combine, has_open_subpath
+from silhouette_studio_libre.canvas.boolean_ops import BooleanOp, combine, fragment, has_open_subpath
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.shapes import PathShapeItem
@@ -166,3 +166,82 @@ def test_shapes_actions_need_two_selected(qapp):
 
     weld.trigger()
     assert len(window.scene.shape_items()) == 1
+
+
+# -- fragment --------------------------------------------------------------
+
+def _pieces_containing(pieces, point):
+    return [(path, owner) for path, owner in pieces if path.contains(point)]
+
+
+def test_fragment_two_overlapping_squares_gives_three_pieces():
+    pieces = fragment([LEFT, RIGHT])
+
+    assert len(pieces) == 3
+    for point, expected_owner in ((ONLY_LEFT, 0), (OVERLAP, 1), (ONLY_RIGHT, 1)):
+        containing = _pieces_containing(pieces, point)
+        assert len(containing) == 1  # every region is covered by exactly one piece
+        # the overlap belongs to the top shape -- what was visible there
+        assert containing[0][1] == expected_owner
+
+
+def test_fragment_without_overlap_keeps_both_shapes():
+    assert len(fragment([_rect_path(0, 0, 10, 10), _rect_path(50, 0, 10, 10)])) == 2
+
+
+def test_fragment_keeps_holes_attached_to_their_outline():
+    pieces = fragment([_rect_path(0, 0, 40, 40), _rect_path(10, 10, 20, 20)])
+
+    assert len(pieces) == 2
+    (frame,) = [path for path, _ in pieces if path.contains(QPointF(5, 5))]
+    assert not frame.contains(QPointF(20, 20))
+
+
+def test_fragment_splits_disconnected_parts_into_separate_pieces():
+    ring = combine([_rect_path(0, 0, 40, 40), _rect_path(10, 10, 20, 20)], BooleanOp.SUBTRACT)
+    bar = _rect_path(15, -5, 10, 50)
+
+    pieces = fragment([ring, bar])
+
+    # ring minus bar: left + right halves (2); bar inside ring: top + bottom (2);
+    # bar outside ring: above, inside the hole, below (3)
+    assert len(pieces) == 7
+    for point in (QPointF(5, 20), QPointF(35, 20), QPointF(20, 5), QPointF(20, 35),
+                  QPointF(20, -2), QPointF(20, 20), QPointF(20, 42)):
+        assert len(_pieces_containing(pieces, point)) == 1
+
+
+def test_apply_fragment_replaces_selection_with_styled_undoable_pieces(qapp):
+    scene, view = _view_with()
+    bottom = scene.add_rect(QRectF(0, 0, 20, 20), LineType.CUT, fill_color=QColor("orange"))
+    top = scene.add_rect(QRectF(10, 0, 20, 20), LineType.SCORE, fill_color=QColor("blue"))
+    view.history.record("Add shapes")
+    bottom.setSelected(True)
+    top.setSelected(True)
+
+    outcome = view.apply_fragment()
+
+    assert outcome.applied
+    pieces = scene.shape_items()
+    assert len(pieces) == 3
+    assert all(piece.isSelected() for piece in pieces)
+    (overlap,) = [piece for piece in pieces if piece.path().contains(OVERLAP)]
+    assert overlap.fill_color == QColor("blue")
+    assert overlap.line_type is LineType.SCORE
+
+    view.history.stack.undo()
+    assert len(scene.shape_items()) == 2
+
+
+def test_fragment_action_needs_two_selected(qapp):
+    window = MainWindow()
+    a = window.scene.add_rect(QRectF(0, 0, 10, 10), LineType.CUT)
+    b = window.scene.add_rect(QRectF(5, 0, 10, 10), LineType.CUT)
+
+    a.setSelected(True)
+    assert not window.fragment_action.isEnabled()
+    b.setSelected(True)
+    assert window.fragment_action.isEnabled()
+
+    window.fragment_action.trigger()
+    assert len(window.scene.shape_items()) == 3
