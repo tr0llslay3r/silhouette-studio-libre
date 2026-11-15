@@ -12,6 +12,7 @@ from PySide6.QtGui import QPainterPath
 from svgelements import SVG, Arc, Close, CubicBezier, Line, Move, Path as SvgElementsPath, QuadraticBezier
 
 from silhouette_studio_libre.canvas.line_type import LineType, SSL_LINE_TYPE_ATTR
+from silhouette_studio_libre.canvas.mat import describe_media
 from silhouette_studio_libre.canvas.scene import CanvasScene
 
 
@@ -67,8 +68,17 @@ def _qpainterpath_to_svg_d(path: QPainterPath) -> str:
 
 
 def load_svg(file_path: str, scene: CanvasScene) -> None:
-    """Parse an SVG file and populate scene with shape items."""
+    """Parse an SVG file and populate scene with shape items.
+
+    Also restores the page (mat/roll) size from the root <svg> width/height
+    -- those are exactly our mm values (see save_svg), so a project saved
+    with roll-fed media reopens showing that roll, not whatever page
+    happened to be selected before.
+    """
     svg = SVG.parse(file_path)
+    if svg.width and svg.height:
+        scene.mat.set_size_mm(svg.width, svg.height)
+        scene.mat.set_title(describe_media(svg.width, svg.height))
     for element in svg.elements():
         if not isinstance(element, SvgElementsPath):
             continue

@@ -8,18 +8,50 @@ to the cutter), so the grid is a plain metric grid: a line every
 centimetre, a bolder labelled line every 5cm.
 """
 
+from enum import Enum
+
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPen
 from PySide6.QtWidgets import QGraphicsItem
 
-# Standard Cameo mat sizes in millimetres, for a future mat-size picker.
-# Matches the mat table in inkscape-silhouette's CAMEO_MATS.
+
+class MediaType(str, Enum):
+    MAT = "mat"
+    ROLL = "roll"
+
+
+# Standard Cameo mat sizes in millimetres. Matches the mat table in
+# inkscape-silhouette's CAMEO_MATS.
 MAT_SIZES_MM = {
     "Cameo 12x12 in": (304.8, 304.8),
     "Cameo 12x24 in": (304.8, 609.6),
     "Portrait 8x12 in": (203.2, 304.8),
 }
-DEFAULT_MAT_SIZE_MM = MAT_SIZES_MM["Cameo 12x12 in"]
+DEFAULT_MAT_TITLE = "Cameo 12x12 in"
+DEFAULT_MAT_SIZE_MM = MAT_SIZES_MM[DEFAULT_MAT_TITLE]
+
+# Roll-fed media (no mat): the Cameo 4 can only grip/cut up to ~12in of
+# width without a mat. Length is whatever the user wants to use for this
+# job, not a hardware limit.
+ROLL_MAX_WIDTH_MM = 305.0
+DEFAULT_ROLL_WIDTH_MM = 305.0
+DEFAULT_ROLL_LENGTH_MM = 1000.0
+
+_SIZE_MATCH_TOLERANCE_MM = 0.1
+
+
+def describe_media(width_mm: float, height_mm: float) -> str:
+    """A human title for a given page size: the matching mat preset's name
+    if there is one, otherwise a Roll/Custom label. Shared by the media
+    dock and by SVG project loading, so a loaded project's background
+    always reflects what it was actually saved as.
+    """
+    for name, (preset_width, preset_height) in MAT_SIZES_MM.items():
+        if abs(preset_width - width_mm) < _SIZE_MATCH_TOLERANCE_MM and abs(preset_height - height_mm) < _SIZE_MATCH_TOLERANCE_MM:
+            return name
+    if width_mm <= ROLL_MAX_WIDTH_MM + _SIZE_MATCH_TOLERANCE_MM:
+        return f"Roll · {width_mm:.0f} × {height_mm:.0f} mm"
+    return f"Custom · {width_mm:.0f} × {height_mm:.0f} mm"
 
 _MINOR_STEP_MM = 10.0  # 1cm
 _MAJOR_EVERY = 5  # every 5th minor line (5cm) is bold + labelled
@@ -41,10 +73,11 @@ class MatBackgroundItem(QGraphicsItem):
     """A non-interactive page background: white sheet, soft drop shadow,
     and a centimetre grid with 5cm labels."""
 
-    def __init__(self, width_mm: float, height_mm: float):
+    def __init__(self, width_mm: float, height_mm: float, title: str = ""):
         super().__init__()
         self._width = width_mm
         self._height = height_mm
+        self._title = title
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, False)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
         self.setZValue(-1000)
@@ -56,6 +89,10 @@ class MatBackgroundItem(QGraphicsItem):
         self.prepareGeometryChange()
         self._width = width_mm
         self._height = height_mm
+        self.update()
+
+    def set_title(self, title: str) -> None:
+        self._title = title
         self.update()
 
     def boundingRect(self) -> QRectF:
@@ -108,3 +145,9 @@ class MatBackgroundItem(QGraphicsItem):
 
         painter.setPen(_LABEL_COLOR)
         painter.drawText(QRectF(2, 2, 30, 10), Qt.AlignmentFlag.AlignLeft, "cm")
+
+        if self._title:
+            # One row below the "cm"/number labels, so it never collides
+            # with the major gridline label nearest the right edge.
+            painter.setPen(_LABEL_COLOR)
+            painter.drawText(QRectF(0, 13, self._width - 4, 10), Qt.AlignmentFlag.AlignRight, self._title)

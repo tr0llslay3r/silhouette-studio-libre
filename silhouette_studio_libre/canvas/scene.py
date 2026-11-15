@@ -1,7 +1,12 @@
 from PySide6.QtWidgets import QGraphicsScene
 
 from silhouette_studio_libre.canvas.line_type import LineType
-from silhouette_studio_libre.canvas.mat import CANVAS_BACKGROUND_COLOR, DEFAULT_MAT_SIZE_MM, MatBackgroundItem
+from silhouette_studio_libre.canvas.mat import (
+    CANVAS_BACKGROUND_COLOR,
+    DEFAULT_MAT_SIZE_MM,
+    DEFAULT_MAT_TITLE,
+    MatBackgroundItem,
+)
 from silhouette_studio_libre.canvas.shapes import EllipseShapeItem, PathShapeItem, RectShapeItem
 
 
@@ -16,7 +21,7 @@ class CanvasScene(QGraphicsScene):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.mat = MatBackgroundItem(*DEFAULT_MAT_SIZE_MM)
+        self.mat = MatBackgroundItem(*DEFAULT_MAT_SIZE_MM, title=DEFAULT_MAT_TITLE)
         self.addItem(self.mat)
 
     def drawBackground(self, painter, rect) -> None:

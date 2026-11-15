@@ -1,18 +1,28 @@
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
+    QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
     QLabel,
     QListWidget,
     QMainWindow,
+    QStackedWidget,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
+from silhouette_studio_libre.canvas.mat import (
+    DEFAULT_ROLL_LENGTH_MM,
+    DEFAULT_ROLL_WIDTH_MM,
+    MAT_SIZES_MM,
+    ROLL_MAX_WIDTH_MM,
+    MediaType,
+)
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
 from silhouette_studio_libre.materials.presets import load_presets
@@ -28,15 +38,18 @@ class MainWindow(QMainWindow):
         self.current_file_path: str | None = None
 
         self.scene = CanvasScene()
-        mat_width, mat_height = self.scene.mat.size_mm()
-        margin = 150  # room to work/pan just outside the mat
-        self.scene.setSceneRect(-margin, -margin, mat_width + 2 * margin, mat_height + 2 * margin)
         self.view = CanvasView(self.scene)
         self.setCentralWidget(self.view)
 
         self._build_tool_bar()
+        self._build_media_dock()
         self._build_materials_dock()
         self._build_menu()
+
+        # Syncs the scene rect to the media dock's initial selection (a
+        # mat preset by default), which also matches the scene's own
+        # built-in default mat -- single source of truth from here on.
+        self._apply_media()
 
         # Deferred to after the window is actually shown/sized, since
         # fitInView needs the viewport's final size to compute the zoom.
@@ -77,6 +90,101 @@ class MainWindow(QMainWindow):
         line_type = self.line_type_combo.itemData(index)
         self.view.default_line_type = line_type
         self.scene.set_line_type_for_selection(line_type)
+
+    # -- page/media dock: mat presets, or roll-fed media -----------------
+
+    def _build_media_dock(self) -> None:
+        dock = QDockWidget("Page", self)
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+
+        self.media_type_combo = QComboBox()
+        self.media_type_combo.addItem("Mat", MediaType.MAT)
+        self.media_type_combo.addItem("Roll", MediaType.ROLL)
+        self.media_type_combo.currentIndexChanged.connect(self._on_media_type_changed)
+        layout.addWidget(self.media_type_combo)
+
+        self.media_stack = QStackedWidget()
+
+        self.mat_preset_combo = QComboBox()
+        for name, size in MAT_SIZES_MM.items():
+            self.mat_preset_combo.addItem(name, size)
+        self.mat_preset_combo.currentIndexChanged.connect(self._apply_media)
+        self.media_stack.addWidget(self.mat_preset_combo)
+
+        roll_widget = QWidget()
+        roll_form = QFormLayout(roll_widget)
+        self.roll_width_spin = QDoubleSpinBox()
+        self.roll_width_spin.setRange(10.0, ROLL_MAX_WIDTH_MM)
+        self.roll_width_spin.setSuffix(" mm")
+        self.roll_width_spin.setValue(DEFAULT_ROLL_WIDTH_MM)
+        self.roll_width_spin.valueChanged.connect(self._apply_media)
+        self.roll_length_spin = QDoubleSpinBox()
+        self.roll_length_spin.setRange(10.0, 20000.0)
+        self.roll_length_spin.setSuffix(" mm")
+        self.roll_length_spin.setValue(DEFAULT_ROLL_LENGTH_MM)
+        self.roll_length_spin.valueChanged.connect(self._apply_media)
+        roll_form.addRow("Width (max 305mm)", self.roll_width_spin)
+        roll_form.addRow("Length", self.roll_length_spin)
+        self.media_stack.addWidget(roll_widget)
+
+        layout.addWidget(self.media_stack)
+        layout.addStretch(1)
+        dock.setWidget(panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+
+    def _on_media_type_changed(self, index: int) -> None:
+        self.media_stack.setCurrentIndex(index)
+        self._apply_media()
+
+    def _apply_media(self) -> None:
+        if self.media_type_combo.currentData() == MediaType.MAT:
+            width, height = self.mat_preset_combo.currentData()
+            title = self.mat_preset_combo.currentText()
+        else:
+            width = self.roll_width_spin.value()
+            height = self.roll_length_spin.value()
+            title = f"Roll · {width:.0f} × {height:.0f} mm"
+
+        self.scene.mat.set_size_mm(width, height)
+        self.scene.mat.set_title(title)
+        margin = 150
+        self.scene.setSceneRect(-margin, -margin, width + 2 * margin, height + 2 * margin)
+        self.view.fit_mat()
+
+    def _sync_media_controls_from_scene(self) -> None:
+        """After opening a project, make the dock reflect whatever page
+        size load_svg just restored on the mat -- otherwise the controls
+        would show stale state while the canvas shows a different page."""
+        width, height = self.scene.mat.size_mm()
+        match_index = next(
+            (
+                i
+                for i in range(self.mat_preset_combo.count())
+                if all(abs(a - b) < 0.1 for a, b in zip(self.mat_preset_combo.itemData(i), (width, height)))
+            ),
+            None,
+        )
+        controls = (self.media_type_combo, self.mat_preset_combo, self.roll_width_spin, self.roll_length_spin)
+        for widget in controls:
+            widget.blockSignals(True)
+        try:
+            if match_index is not None:
+                self.media_type_combo.setCurrentIndex(0)
+                self.mat_preset_combo.setCurrentIndex(match_index)
+            else:
+                self.media_type_combo.setCurrentIndex(1)
+                self.roll_width_spin.setValue(
+                    min(max(width, self.roll_width_spin.minimum()), self.roll_width_spin.maximum())
+                )
+                self.roll_length_spin.setValue(
+                    min(max(height, self.roll_length_spin.minimum()), self.roll_length_spin.maximum())
+                )
+            self.media_stack.setCurrentIndex(self.media_type_combo.currentIndex())
+        finally:
+            for widget in controls:
+                widget.blockSignals(False)
+        self._apply_media()
 
     # -- materials dock -----------------------------------------------------
 
@@ -132,6 +240,7 @@ class MainWindow(QMainWindow):
         if path:
             open_project(path, self.scene)
             self.current_file_path = path
+            self._sync_media_controls_from_scene()
 
     def _on_save_as(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
