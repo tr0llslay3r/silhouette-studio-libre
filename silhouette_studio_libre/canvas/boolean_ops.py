@@ -108,14 +108,7 @@ def split_components(path: QPainterPath) -> list[QPainterPath]:
     """
     rings = _rings(path)
     polygons = [ring.toFillPolygon() for ring in rings]
-    depths = [
-        sum(
-            1
-            for j, other in enumerate(polygons)
-            if j != i and other.containsPoint(polygons[i][0], Qt.FillRule.OddEvenFill)
-        )
-        for i in range(len(rings))
-    ]
+    depths = _nesting_depths(polygons)
 
     components = []
     for i, ring in enumerate(rings):
@@ -136,6 +129,31 @@ def split_components(path: QPainterPath) -> list[QPainterPath]:
             component.addPath(rings[j])
         components.append(component)
     return components
+
+
+def outer_outline(path: QPainterPath) -> QPainterPath:
+    """Only the outermost rings of path: holes and anything nested inside
+    them are dropped -- Silhouette's "trace outer edge"."""
+    rings = _rings(path)
+    depths = _nesting_depths([ring.toFillPolygon() for ring in rings])
+    result = QPainterPath()
+    result.setFillRule(Qt.FillRule.OddEvenFill)
+    for ring, depth in zip(rings, depths):
+        if depth == 0:
+            result.addPath(ring)
+    return result
+
+
+def _nesting_depths(polygons: list[QPolygonF]) -> list[int]:
+    """For each ring, how many other rings contain it."""
+    return [
+        sum(
+            1
+            for j, other in enumerate(polygons)
+            if j != i and other.containsPoint(polygons[i][0], Qt.FillRule.OddEvenFill)
+        )
+        for i in range(len(polygons))
+    ]
 
 
 def _rings(path: QPainterPath) -> list[QPainterPath]:

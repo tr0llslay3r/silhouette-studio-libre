@@ -1,3 +1,5 @@
 PySide6
 pyusb
 svgelements
+numpy
+potracer

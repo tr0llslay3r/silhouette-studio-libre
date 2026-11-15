@@ -11,3 +11,8 @@ Graphtec/Silhouette USB protocol.
 
 Because this project incorporates GPL-2.0 licensed code, the project as a whole is
 licensed under GPL-2.0 — see `LICENSE`.
+
+Image tracing (`silhouette_studio_libre/canvas/tracing.py`) uses
+[`potracer`](https://github.com/tatarize/potrace) (GPLv2+), a pure-Python port of
+Peter Selinger's [potrace](https://potrace.sourceforge.net/) bitmap tracing
+algorithm, as a library dependency.

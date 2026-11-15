@@ -1,7 +1,7 @@
 import os
 
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QImage, QKeySequence, QTransform
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,7 +21,9 @@ from PySide6.QtWidgets import (
 )
 
 from silhouette_studio_libre.app.color_button import ColorButton
+from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
+from silhouette_studio_libre.canvas.tracing import TraceOptions, image_size_mm, trace_image
 from silhouette_studio_libre.canvas.boolean_ops import BOOLEAN_OP_LABELS, BooleanOp
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
 from silhouette_studio_libre.canvas.mat import (
@@ -324,6 +326,7 @@ class MainWindow(QMainWindow):
 
         add("New", QKeySequence.StandardKey.New, self._on_new)
         add("Open...", QKeySequence.StandardKey.Open, self._on_open)
+        add("Import Image...", QKeySequence("Ctrl+I"), self._on_import_image)
         add("Save", QKeySequence.StandardKey.Save, self._save)
         add("Save As...", QKeySequence("Ctrl+Shift+S"), self._save_as)
         menu.addSeparator()
@@ -629,6 +632,37 @@ class MainWindow(QMainWindow):
         self.current_file_path = None
         self.view.history.reset()
         self._mark_saved()
+
+    def _on_import_image(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import image", "", "Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp)"
+        )
+        if path:
+            self._import_image_file(path)
+
+    def _import_image_file(self, path: str) -> None:
+        image = QImage(path)
+        if image.isNull():
+            QMessageBox.warning(self, "Import image", f"Could not read {os.path.basename(path)} as an image.")
+            return
+        options = ImportImageDialog.get_options(image, self)
+        if options is not None:
+            self.import_traced_image(image, options)
+
+    def import_traced_image(self, image: QImage, options: TraceOptions) -> bool:
+        """Trace image and add the contour as one cut shape, sized from the
+        image's resolution and centered on the mat."""
+        contour = trace_image(image, options)
+        if contour.isEmpty():
+            self.statusBar().showMessage("Import image: nothing to trace with these settings.", 5000)
+            return False
+        width_mm, _ = image_size_mm(image)
+        mm_per_px = width_mm / image.width()
+        item, scaled_down = self.view.add_imported_path(QTransform.fromScale(mm_per_px, mm_per_px).map(contour))
+        size = group_scene_rect([item])
+        note = " (scaled down to fit the mat)" if scaled_down else ""
+        self.statusBar().showMessage(f"Imported contour: {size.width():.1f} × {size.height():.1f} mm{note}", 8000)
+        return True
 
     def _on_open(self) -> None:
         if not self._confirm_discard_changes():

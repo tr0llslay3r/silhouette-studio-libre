@@ -639,6 +639,23 @@ class CanvasView(QGraphicsView):
         self.history.record("Fragment")
         return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
 
+    def add_imported_path(self, path: QPainterPath):
+        """Add a traced contour (already in mm), centered on the mat and
+        scaled down to fit if it's larger than 90% of it. Returns the new
+        shape and whether it had to be scaled down."""
+        mat_width, mat_height = self.scene().mat.size_mm()
+        bounds = path.boundingRect()
+        scale = min(1.0, 0.9 * mat_width / max(bounds.width(), 1e-9), 0.9 * mat_height / max(bounds.height(), 1e-9))
+        placement = (
+            QTransform.fromTranslate(-bounds.center().x(), -bounds.center().y())
+            * QTransform.fromScale(scale, scale)
+            * QTransform.fromTranslate(mat_width / 2, mat_height / 2)
+        )
+        item = self.scene().add_path(placement.map(path), self.default_line_type, **self._default_color_kwargs())
+        self._select_only([item])
+        self.history.record("Import image")
+        return item, scale < 1.0
+
     def add_offset(self, distance: float, round_corners: bool = True):
         """Add one new shape outlining the selection offset by distance mm
         (positive = outward, negative = inward). The originals stay. An
