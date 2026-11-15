@@ -25,6 +25,26 @@ _ANCHORS = {
 }
 
 
+def _lock_aspect_ratio(rect: QRectF, start_rect: QRectF, fx: float, fy: float) -> QRectF:
+    """Rescale rect proportionally to start_rect, keeping the corner
+    opposite (fx, fy) fixed -- the same corner that stays put during a
+    plain (non-aspect-locked) drag, so Shift only adds the constraint
+    without changing the anchor point.
+    """
+    if start_rect.width() <= 0 or start_rect.height() <= 0:
+        return rect
+    scale = max(rect.width() / start_rect.width(), rect.height() / start_rect.height(), 0.01)
+    new_width = start_rect.width() * scale
+    new_height = start_rect.height() * scale
+
+    fixed_x = start_rect.left() if fx == 1.0 else start_rect.right()
+    fixed_y = start_rect.top() if fy == 1.0 else start_rect.bottom()
+
+    left, right = (fixed_x, fixed_x + new_width) if fx == 1.0 else (fixed_x - new_width, fixed_x)
+    top, bottom = (fixed_y, fixed_y + new_height) if fy == 1.0 else (fixed_y - new_height, fixed_y)
+    return QRectF(left, top, right - left, bottom - top)
+
+
 class _ResizeHandle(QGraphicsRectItem):
     def __init__(self, controller: "SelectionHandleController", anchor: str):
         super().__init__(-_HANDLE_SIZE / 2, -_HANDLE_SIZE / 2, _HANDLE_SIZE, _HANDLE_SIZE)
@@ -59,6 +79,11 @@ class _ResizeHandle(QGraphicsRectItem):
         elif fy == 1.0:
             rect.setBottom(pos.y())
         rect = rect.normalized()
+
+        is_corner = fx != 0.5 and fy != 0.5
+        if is_corner and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            rect = _lock_aspect_ratio(rect, self._drag_start_scene_rect, fx, fy)
+
         if rect.width() < 2 or rect.height() < 2:
             return
         top_left_local = item.mapFromScene(rect.topLeft())

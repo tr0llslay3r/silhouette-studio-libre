@@ -3,6 +3,7 @@ from PySide6.QtTest import QTest
 
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.selection_handles import _lock_aspect_ratio
 from silhouette_studio_libre.canvas.shapes import RectShapeItem, set_item_local_rect
 from silhouette_studio_libre.canvas.svg_io import load_svg, save_svg
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
@@ -115,3 +116,89 @@ def test_svg_round_trip_preserves_line_type(qapp, tmp_path):
     assert len(loaded_items) == 2
     loaded_line_types = sorted(item.line_type.value for item in loaded_items)
     assert loaded_line_types == sorted([LineType.CUT.value, LineType.SCORE.value])
+
+
+def test_lock_aspect_ratio_keeps_opposite_corner_fixed_br():
+    start_rect = QRectF(0, 0, 100, 50)  # aspect 2:1
+    dragged_rect = QRectF(0, 0, 150, 120)  # free resize: width x1.5, height x2.4
+
+    locked = _lock_aspect_ratio(dragged_rect, start_rect, fx=1.0, fy=1.0)
+
+    assert round(locked.width() / locked.height(), 6) == 2.0
+    # the corner opposite "br" (top-left) must not move
+    assert locked.topLeft() == start_rect.topLeft()
+    # the larger of the two requested deltas wins (height wanted x2.4)
+    assert locked.height() == 120
+    assert locked.width() == 240
+
+
+def test_lock_aspect_ratio_keeps_opposite_corner_fixed_tl():
+    start_rect = QRectF(0, 0, 100, 50)  # aspect 2:1
+    dragged_rect = QRectF(-50, -20, 150, 70)  # left/top moved; right/bottom fixed at 100/50
+
+    locked = _lock_aspect_ratio(dragged_rect, start_rect, fx=0.0, fy=0.0)
+
+    assert round(locked.width() / locked.height(), 6) == 2.0
+    # the corner opposite "tl" (bottom-right) must not move
+    assert locked.bottomRight() == start_rect.bottomRight()
+
+
+class _FakeMouseEvent:
+    """Stand-in for QGraphicsSceneMouseEvent: _ResizeHandle.mouseMoveEvent
+    only calls .scenePos(), .modifiers() and .accept(), and QTest.mouseMove
+    has no modifier parameter to simulate a real Shift-held drag with."""
+
+    def __init__(self, scene_pos: QPointF, modifiers=Qt.KeyboardModifier.NoModifier):
+        self._scene_pos = scene_pos
+        self._modifiers = modifiers
+
+    def scenePos(self) -> QPointF:
+        return self._scene_pos
+
+    def modifiers(self):
+        return self._modifiers
+
+    def accept(self) -> None:
+        pass
+
+
+def test_shift_drag_on_corner_handle_locks_aspect_ratio(qapp):
+    scene = CanvasScene()
+    view = CanvasView(scene)
+    view.resize(400, 400)
+
+    item = scene.add_rect(QRectF(10, 10, 100, 50), LineType.CUT)  # aspect 2:1
+    item.setSelected(True)
+    view.selection_controller.refresh()
+
+    handle = view.selection_controller._handles["br"]
+    handle.mousePressEvent(_FakeMouseEvent(handle.scenePos()))
+    # free drag would give width x1.5, height x2.4 -- shift should pick the
+    # larger ratio (height) and scale width to match, same as the pure
+    # _lock_aspect_ratio test above
+    handle.mouseMoveEvent(
+        _FakeMouseEvent(QPointF(10 + 150, 10 + 120), modifiers=Qt.KeyboardModifier.ShiftModifier)
+    )
+
+    assert round(item.rect().width() / item.rect().height(), 6) == 2.0
+    assert item.rect().height() == 120
+    assert item.rect().width() == 240
+    # top-left (opposite the dragged "br" corner) must not have moved
+    assert item.rect().topLeft() == QPointF(10, 10)
+
+
+def test_unmodified_drag_on_corner_handle_ignores_aspect_ratio(qapp):
+    scene = CanvasScene()
+    view = CanvasView(scene)
+    view.resize(400, 400)
+
+    item = scene.add_rect(QRectF(10, 10, 100, 50), LineType.CUT)
+    item.setSelected(True)
+    view.selection_controller.refresh()
+
+    handle = view.selection_controller._handles["br"]
+    handle.mousePressEvent(_FakeMouseEvent(handle.scenePos()))
+    handle.mouseMoveEvent(_FakeMouseEvent(QPointF(10 + 150, 10 + 120)))
+
+    assert item.rect().width() == 150
+    assert item.rect().height() == 120
