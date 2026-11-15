@@ -10,6 +10,7 @@ from silhouette_studio_libre.canvas.selection_handles import SelectionHandleCont
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR, clone_shape_item
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
+from silhouette_studio_libre.canvas.undo import UndoHistory
 
 # How far apart (mm) successive Ctrl+D duplicates or Ctrl+V pastes land, so
 # they don't stack exactly on top of the original and go unnoticed.
@@ -40,6 +41,7 @@ class CanvasView(QGraphicsView):
         self.default_line_color = DEFAULT_LINE_COLOR
         self.default_fill_color = DEFAULT_FILL_COLOR
         self.selection_controller = SelectionHandleController(scene)
+        self.history = UndoHistory(scene, self)
         self._draw_start: QPointF | None = None
         self._draw_item = None
         self._clipboard: list = []
@@ -112,6 +114,10 @@ class CanvasView(QGraphicsView):
         if self.tool is Tool.SELECT:
             super().mouseReleaseEvent(event)
             self.selection_controller.refresh()
+            # A drag-move or a resize-handle drag both end here; a plain
+            # click or rubber-band selection changes nothing and records
+            # nothing (record() is diff-based).
+            self.history.record("Move/resize")
             return
 
         if self._draw_item is not None:
@@ -120,6 +126,7 @@ class CanvasView(QGraphicsView):
         self._draw_start = None
         self._draw_item = None
         self.set_tool(Tool.SELECT)
+        self.history.record("Add shape")
         event.accept()
 
     # -- text: one-shot dialog, converted straight to a path -------------
@@ -139,6 +146,7 @@ class CanvasView(QGraphicsView):
         item = self.scene().add_path(path, self.default_line_type, **self._default_color_kwargs())
         self.scene().clearSelection()
         item.setSelected(True)
+        self.history.record("Add text")
         return item
 
     # -- copy / paste / duplicate -----------------------------------------
@@ -167,6 +175,7 @@ class CanvasView(QGraphicsView):
             self.scene().addItem(clone)
             pasted.append(clone)
         self._select_only(pasted)
+        self.history.record("Paste")
 
     def duplicate_selection(self) -> None:
         """Ctrl+D: clone the current selection in place, independent of
@@ -182,6 +191,7 @@ class CanvasView(QGraphicsView):
             self.scene().addItem(clone)
             duplicates.append(clone)
         self._select_only(duplicates)
+        self.history.record("Duplicate")
 
     # -- zoom -------------------------------------------------------------
 

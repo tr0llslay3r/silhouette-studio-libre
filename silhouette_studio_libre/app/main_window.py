@@ -110,14 +110,17 @@ class MainWindow(QMainWindow):
         line_type = self.line_type_combo.itemData(index)
         self.view.default_line_type = line_type
         self.scene.set_line_type_for_selection(line_type)
+        self.view.history.record("Change line type")
 
     def _on_fill_color_changed(self, color) -> None:
         self.view.default_fill_color = color
         self.scene.set_fill_color_for_selection(color)
+        self.view.history.record("Change fill color")
 
     def _on_line_color_changed(self, color) -> None:
         self.view.default_line_color = color
         self.scene.set_line_color_for_selection(color)
+        self.view.history.record("Change line color")
 
     def _sync_shape_controls_from_selection(self) -> None:
         """When a shape is selected, show its actual line type/colors in
@@ -299,6 +302,15 @@ class MainWindow(QMainWindow):
     def _build_edit_menu(self) -> None:
         menu = self.menuBar().addMenu("Edit")
 
+        undo_action = self.view.history.stack.createUndoAction(self, "Undo")
+        undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        menu.addAction(undo_action)
+
+        redo_action = self.view.history.stack.createRedoAction(self, "Redo")
+        redo_action.setShortcut(QKeySequence.StandardKey.Redo)
+        menu.addAction(redo_action)
+
+        menu.addSeparator()
         copy_action = QAction("Copy", self)
         copy_action.setShortcut(QKeySequence.StandardKey.Copy)
         copy_action.triggered.connect(self.view.copy_selection)
@@ -317,6 +329,7 @@ class MainWindow(QMainWindow):
     def _on_new(self) -> None:
         self.scene.clear_shapes()
         self.current_file_path = None
+        self.view.history.reset()
 
     def _on_open(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Open project", "", "SVG files (*.svg)")
@@ -324,6 +337,7 @@ class MainWindow(QMainWindow):
             open_project(path, self.scene)
             self.current_file_path = path
             self._sync_media_controls_from_scene()
+            self.view.history.reset()
 
     def _on_save_as(self) -> None:
         path, _ = QFileDialog.getSaveFileName(

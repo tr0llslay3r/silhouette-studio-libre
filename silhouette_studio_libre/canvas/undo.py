@@ -1,0 +1,112 @@
+"""Snapshot-based undo/redo.
+
+Each recorded step stores the complete list of shape states before and
+after, rather than one hand-written QUndoCommand per kind of edit. At the
+size of a cutting design that's cheap, and it means every edit -- including
+ones added later -- is undoable just by calling record() afterwards, with
+no per-edit inverse logic to get wrong.
+
+record() is diff-based: calling it when nothing actually changed (a click
+on empty canvas, a line-type change with nothing selected) pushes nothing.
+"""
+
+from dataclasses import dataclass, field
+
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QColor, QPainterPath, QUndoCommand, QUndoStack
+
+from silhouette_studio_libre.canvas.line_type import LineType
+from silhouette_studio_libre.canvas.shapes import EllipseShapeItem, PathShapeItem, RectShapeItem
+
+
+@dataclass(frozen=True)
+class _ShapeState:
+    key: tuple
+    kind: str = field(compare=False)
+    geometry: object = field(compare=False)
+    pos: tuple = field(compare=False)
+    line_type: LineType = field(compare=False)
+    line_rgba: int = field(compare=False)
+    fill_rgba: int = field(compare=False)
+
+
+def _path_key(path: QPainterPath) -> tuple:
+    elements = (path.elementAt(i) for i in range(path.elementCount()))
+    return (path.fillRule().value, tuple((el.type.value, el.x, el.y) for el in elements))
+
+
+def capture(scene) -> tuple:
+    """All shape states, bottom-to-top, so restoring preserves stacking."""
+    states = []
+    for item in reversed(scene.shape_items()):
+        if isinstance(item, (RectShapeItem, EllipseShapeItem)):
+            kind = "rect" if isinstance(item, RectShapeItem) else "ellipse"
+            geometry = QRectF(item.rect())
+            geometry_key = (geometry.x(), geometry.y(), geometry.width(), geometry.height())
+        else:
+            kind = "path"
+            geometry = QPainterPath(item.path())
+            geometry_key = _path_key(geometry)
+        pos = (item.pos().x(), item.pos().y())
+        line_rgba, fill_rgba = item.line_color.rgba(), item.fill_color.rgba()
+        key = (kind, geometry_key, pos, item.line_type.value, line_rgba, fill_rgba)
+        states.append(_ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba))
+    return tuple(states)
+
+
+def restore(scene, snapshot: tuple) -> None:
+    scene.clear_shapes()
+    item_classes = {"rect": RectShapeItem, "ellipse": EllipseShapeItem, "path": PathShapeItem}
+    for state in snapshot:
+        geometry = QRectF(state.geometry) if state.kind != "path" else QPainterPath(state.geometry)
+        item = item_classes[state.kind](
+            geometry,
+            state.line_type,
+            line_color=QColor.fromRgba(state.line_rgba),
+            fill_color=QColor.fromRgba(state.fill_rgba),
+        )
+        item.setPos(*state.pos)
+        scene.addItem(item)
+
+
+class _SnapshotCommand(QUndoCommand):
+    def __init__(self, history: "UndoHistory", before: tuple, after: tuple, label: str):
+        super().__init__(label)
+        self._history = history
+        self._before = before
+        self._after = after
+        # QUndoStack.push() calls redo() immediately, but the scene is
+        # already in the "after" state at that point -- skip that one.
+        self._pushed = False
+
+    def redo(self) -> None:
+        if not self._pushed:
+            self._pushed = True
+            return
+        self._history._restore(self._after)
+
+    def undo(self) -> None:
+        self._history._restore(self._before)
+
+
+class UndoHistory:
+    def __init__(self, scene, parent=None):
+        self.scene = scene
+        self.stack = QUndoStack(parent)
+        self._last = capture(scene)
+
+    def record(self, label: str) -> None:
+        current = capture(self.scene)
+        if current == self._last:
+            return
+        self.stack.push(_SnapshotCommand(self, self._last, current, label))
+        self._last = current
+
+    def reset(self) -> None:
+        """Forget all history, e.g. after opening or starting a project."""
+        self.stack.clear()
+        self._last = capture(self.scene)
+
+    def _restore(self, snapshot: tuple) -> None:
+        restore(self.scene, snapshot)
+        self._last = snapshot
