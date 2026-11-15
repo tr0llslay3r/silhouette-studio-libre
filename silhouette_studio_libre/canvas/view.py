@@ -1,7 +1,7 @@
 from enum import Enum
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath
+from PySide6.QtGui import QPainter, QPainterPath, QTransform
 from PySide6.QtWidgets import QGraphicsView
 
 from silhouette_studio_libre.canvas.boolean_ops import (
@@ -23,11 +23,21 @@ from silhouette_studio_libre.canvas.shapes import (
 )
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
+from silhouette_studio_libre.canvas.transforms import about_center, group_scene_rect, set_group_rect, transform_items
 from silhouette_studio_libre.canvas.undo import UndoHistory
 
 # How far apart (mm) successive Ctrl+D duplicates or Ctrl+V pastes land, so
 # they don't stack exactly on top of the original and go unnoticed.
 _DUPLICATE_OFFSET_MM = 10.0
+
+_NUDGE_DIRECTIONS = {
+    Qt.Key.Key_Left: (-1, 0),
+    Qt.Key.Key_Right: (1, 0),
+    Qt.Key.Key_Up: (0, -1),
+    Qt.Key.Key_Down: (0, 1),
+}
+_NUDGE_MM = 1.0
+_NUDGE_SHIFT_MM = 10.0
 
 
 class Tool(Enum):
@@ -49,6 +59,7 @@ class CanvasView(QGraphicsView):
         super().__init__(scene, parent)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # arrow-key nudging needs keyboard focus
         self.tool = Tool.SELECT
         self.default_line_type = LineType.CUT
         self.default_line_color = DEFAULT_LINE_COLOR
@@ -251,13 +262,69 @@ class CanvasView(QGraphicsView):
     def _restack(self, new_bottom_to_top: list) -> None:
         if new_bottom_to_top == self.shapes_bottom_to_top():
             return
-        selected = [item for item in new_bottom_to_top if item.isSelected()]
-        for item in new_bottom_to_top:
-            self.scene().removeItem(item)
-        for item in new_bottom_to_top:
-            self.scene().addItem(item)
-        self._select_only(selected)
+        self._reinsert(new_bottom_to_top, [item for item in new_bottom_to_top if item.isSelected()])
         self.history.record("Arrange")
+
+    def _reinsert(self, bottom_to_top: list, select: list) -> None:
+        """Make the scene's shapes exactly bottom_to_top, in that stacking
+        order. Shapes not in the list are dropped -- which is how a rotated
+        rect/ellipse gets swapped for its path replacement in place."""
+        for item in self.scene().shape_items():
+            self.scene().removeItem(item)
+        for item in bottom_to_top:
+            self.scene().addItem(item)
+        self._select_only(select)
+
+    # -- move / flip / rotate / exact size ---------------------------------
+
+    def move_selection(self, dx: float, dy: float, label: str = "Move", merge: bool = False) -> None:
+        items = self.selected_shapes_bottom_to_top()
+        if not items:
+            return
+        for item in items:
+            item.moveBy(dx, dy)
+        self.selection_controller.refresh()
+        self.history.record(label, merge=merge)
+
+    def set_selection_rect(self, rect: QRectF) -> None:
+        """Move/resize the selection so its bounding box is exactly rect
+        (mm, scene coordinates) -- for typed-in sizes."""
+        items = self.selected_shapes_bottom_to_top()
+        if not items:
+            return
+        set_group_rect(items, rect)
+        self.selection_controller.refresh()
+        self.history.record("Transform")
+
+    def flip_selection(self, horizontal: bool) -> None:
+        """Mirror the selection as a whole, about its own center -- e.g.
+        for iron-on vinyl, which is cut from the back and must be mirrored."""
+        self._transform_selection(QTransform.fromScale(-1, 1) if horizontal else QTransform.fromScale(1, -1), "Flip")
+
+    def rotate_selection(self, degrees: float) -> None:
+        """Rotate the selection as a whole about its center; positive is
+        clockwise on screen (scene y points down)."""
+        self._transform_selection(QTransform().rotate(degrees % 360), "Rotate")
+
+    def _transform_selection(self, transform: QTransform, label: str) -> None:
+        items = self.selected_shapes_bottom_to_top()
+        if not items:
+            return
+        replacements = dict(transform_items(items, about_center(group_scene_rect(items).center(), transform)))
+        if replacements:
+            order = [replacements.get(item, item) for item in self.shapes_bottom_to_top()]
+            self._reinsert(order, [replacements.get(item, item) for item in items])
+        self.selection_controller.refresh()
+        self.history.record(label)
+
+    def keyPressEvent(self, event):
+        direction = _NUDGE_DIRECTIONS.get(event.key())
+        if direction and self.tool is Tool.SELECT and self.selected_shapes_bottom_to_top():
+            step = _NUDGE_SHIFT_MM if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else _NUDGE_MM
+            self.move_selection(direction[0] * step, direction[1] * step, label="Nudge", merge=True)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     # -- combining shapes (weld / subtract / intersect / exclude) ----------
 

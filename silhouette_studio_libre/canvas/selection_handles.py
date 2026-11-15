@@ -13,7 +13,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPen
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem
 
-from silhouette_studio_libre.canvas.shapes import scene_geometry_rect, set_item_local_rect
+from silhouette_studio_libre.canvas.shapes import scene_geometry_rect
+from silhouette_studio_libre.canvas.transforms import group_scene_rect, scale_rect_into_group, set_item_scene_rect
 
 _HANDLE_SIZE = 8
 # anchor name -> (fraction of rect width, fraction of rect height)
@@ -49,28 +50,6 @@ def _lock_aspect_ratio(rect: QRectF, start_rect: QRectF, fx: float, fy: float) -
     return QRectF(left, top, right - left, bottom - top)
 
 
-def _group_scene_rect(items) -> QRectF:
-    """Union bounding rect, in scene coordinates, of several items' true
-    (pen-width-excluding) geometry."""
-    rect = scene_geometry_rect(items[0])
-    for item in items[1:]:
-        rect = rect.united(scene_geometry_rect(item))
-    return rect
-
-
-def _scale_rect_into_group(old_item_rect: QRectF, old_group_rect: QRectF, new_group_rect: QRectF) -> QRectF:
-    """Map one item's rect from the old group bounding box into the new
-    one: both its size and its position within the group scale together.
-    This is what "resize a multi-selection as a group" means -- items
-    don't just grow in place, they also move apart/together.
-    """
-    sx = new_group_rect.width() / old_group_rect.width() if old_group_rect.width() else 1.0
-    sy = new_group_rect.height() / old_group_rect.height() if old_group_rect.height() else 1.0
-    left = new_group_rect.left() + (old_item_rect.left() - old_group_rect.left()) * sx
-    top = new_group_rect.top() + (old_item_rect.top() - old_group_rect.top()) * sy
-    return QRectF(left, top, old_item_rect.width() * sx, old_item_rect.height() * sy)
-
-
 class _ResizeHandle(QGraphicsRectItem):
     def __init__(self, controller: "SelectionHandleController", anchor: str):
         super().__init__(-_HANDLE_SIZE / 2, -_HANDLE_SIZE / 2, _HANDLE_SIZE, _HANDLE_SIZE)
@@ -87,7 +66,7 @@ class _ResizeHandle(QGraphicsRectItem):
     def mousePressEvent(self, event):
         items = self._controller.targets
         if items:
-            self._drag_start_group_rect = _group_scene_rect(items)
+            self._drag_start_group_rect = group_scene_rect(items)
             self._drag_start_item_rects = {item: scene_geometry_rect(item) for item in items}
         event.accept()
 
@@ -115,10 +94,7 @@ class _ResizeHandle(QGraphicsRectItem):
             return
 
         for item, old_item_rect in self._drag_start_item_rects.items():
-            new_item_rect = _scale_rect_into_group(old_item_rect, self._drag_start_group_rect, rect)
-            top_left_local = item.mapFromScene(new_item_rect.topLeft())
-            bottom_right_local = item.mapFromScene(new_item_rect.bottomRight())
-            set_item_local_rect(item, QRectF(top_left_local, bottom_right_local).normalized())
+            set_item_scene_rect(item, scale_rect_into_group(old_item_rect, self._drag_start_group_rect, rect))
         self._controller.refresh()
         event.accept()
 
@@ -167,7 +143,7 @@ class SelectionHandleController:
         """
         if not self.targets:
             return
-        rect = _group_scene_rect(self.targets)
+        rect = group_scene_rect(self.targets)
         for anchor, handle in self._handles.items():
             fx, fy = _ANCHORS[anchor]
             handle.setPos(rect.left() + fx * rect.width(), rect.top() + fy * rect.height())

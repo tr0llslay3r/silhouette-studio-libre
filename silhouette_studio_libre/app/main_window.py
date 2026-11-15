@@ -1,13 +1,15 @@
 import os
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QMainWindow,
@@ -31,6 +33,7 @@ from silhouette_studio_libre.canvas.mat import (
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
+from silhouette_studio_libre.canvas.transforms import group_scene_rect
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
 from silhouette_studio_libre.materials.presets import load_presets
 from silhouette_studio_libre.project.io import PROJECT_EXTENSION, open_project, save_project
@@ -49,6 +52,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.view)
 
         self._build_tool_bar()
+        self._build_transform_dock()
         self._build_media_dock()
         self._build_materials_dock()
         self._build_menu()
@@ -403,6 +407,95 @@ class MainWindow(QMainWindow):
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(slot)
             menu.addAction(action)
+
+        menu.addSeparator()
+        for label, shortcut, slot in (
+            ("Flip Horizontal", QKeySequence("H"), lambda: self.view.flip_selection(horizontal=True)),
+            ("Flip Vertical", QKeySequence("V"), lambda: self.view.flip_selection(horizontal=False)),
+            ("Rotate 90° Clockwise", QKeySequence("Ctrl+R"), lambda: self.view.rotate_selection(90)),
+            ("Rotate 90° Counter-clockwise", QKeySequence("Ctrl+Shift+R"), lambda: self.view.rotate_selection(-90)),
+            ("Rotate 180°", QKeySequence(), lambda: self.view.rotate_selection(180)),
+            ("Rotate...", QKeySequence(), self._on_rotate_by),
+        ):
+            action = QAction(label, self)
+            action.setShortcut(shortcut)
+            action.triggered.connect(slot)
+            menu.addAction(action)
+
+    def _on_rotate_by(self) -> None:
+        if not self.view.selected_shapes_bottom_to_top():
+            return
+        degrees, accepted = QInputDialog.getDouble(
+            self, "Rotate", "Angle (degrees, clockwise):", 15.0, -360.0, 360.0, 2
+        )
+        if accepted:
+            self.view.rotate_selection(degrees)
+
+    # -- dock: exact position/size in mm ------------------------------------
+
+    def _build_transform_dock(self) -> None:
+        dock = QDockWidget("Transform", self)
+        self.transform_panel = QWidget()
+        form = QFormLayout(self.transform_panel)
+
+        self.transform_spins: dict[str, QDoubleSpinBox] = {}
+        for key, label, minimum in (("x", "X", -10000.0), ("y", "Y", -10000.0), ("w", "Width", 0.0), ("h", "Height", 0.0)):
+            spin = QDoubleSpinBox()
+            spin.setRange(minimum, 10000.0)
+            spin.setDecimals(2)
+            spin.setSuffix(" mm")
+            # typed values apply on Enter/focus-out, not on every keystroke
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(lambda value, key=key: self._on_transform_edited(key, value))
+            form.addRow(label, spin)
+            self.transform_spins[key] = spin
+
+        self.keep_proportions_check = QCheckBox("Keep proportions")
+        self.keep_proportions_check.setChecked(True)
+        form.addRow(self.keep_proportions_check)
+
+        dock.setWidget(self.transform_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+
+        self.scene.selectionChanged.connect(self._sync_transform_panel)
+        # covers drag moves/resizes (recorded on release), nudges, undo/redo
+        self.view.history.stack.indexChanged.connect(self._sync_transform_panel)
+        self._sync_transform_panel()
+
+    def _sync_transform_panel(self) -> None:
+        items = self.view.selected_shapes_bottom_to_top()
+        self.transform_panel.setEnabled(bool(items))
+        rect = group_scene_rect(items) if items else QRectF()
+        for key, value in (("x", rect.x()), ("y", rect.y()), ("w", rect.width()), ("h", rect.height())):
+            spin = self.transform_spins[key]
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+
+    def _on_transform_edited(self, key: str, value: float) -> None:
+        items = self.view.selected_shapes_bottom_to_top()
+        if not items:
+            return
+        # Build the target from the exact current rect, changing only the
+        # edited field -- reading all four (2-decimal) spinboxes back would
+        # quietly resize by rounding error on a plain move.
+        current = group_scene_rect(items)
+        if key == "x":
+            self.view.move_selection(value - current.x(), 0)
+        elif key == "y":
+            self.view.move_selection(0, value - current.y())
+        else:
+            width, height = current.width(), current.height()
+            if value <= 0 or width <= 0 or height <= 0:
+                self._sync_transform_panel()
+                return
+            keep = self.keep_proportions_check.isChecked()
+            if key == "w":
+                width, height = value, (height * value / width if keep else height)
+            else:
+                width, height = (width * value / height if keep else width), value
+            self.view.set_selection_rect(QRectF(current.x(), current.y(), width, height))
+        self._sync_transform_panel()
 
     # -- menu + toolbar: combining shapes ---------------------------------
 

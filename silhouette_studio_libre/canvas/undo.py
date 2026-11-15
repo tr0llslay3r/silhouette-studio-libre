@@ -69,15 +69,30 @@ def restore(scene, snapshot: tuple) -> None:
         scene.addItem(item)
 
 
+_MERGEABLE_ID = 1
+
+
 class _SnapshotCommand(QUndoCommand):
-    def __init__(self, history: "UndoHistory", before: tuple, after: tuple, label: str):
+    def __init__(self, history: "UndoHistory", before: tuple, after: tuple, label: str, merge: bool = False):
         super().__init__(label)
         self._history = history
         self._before = before
         self._after = after
+        self._merge = merge
         # QUndoStack.push() calls redo() immediately, but the scene is
         # already in the "after" state at that point -- skip that one.
         self._pushed = False
+
+    def id(self) -> int:
+        return _MERGEABLE_ID if self._merge else -1
+
+    def mergeWith(self, other: QUndoCommand) -> bool:
+        # QUndoStack only asks when ids match and never merges into the
+        # saved (clean) state, so unsaved-change tracking stays correct.
+        if self.text() != other.text():
+            return False
+        self._after = other._after
+        return True
 
     def redo(self) -> None:
         if not self._pushed:
@@ -95,11 +110,13 @@ class UndoHistory:
         self.stack = QUndoStack(parent)
         self._last = capture(scene)
 
-    def record(self, label: str) -> None:
+    def record(self, label: str, merge: bool = False) -> None:
+        """merge=True folds consecutive steps with the same label into one
+        undo step -- e.g. holding an arrow key to nudge."""
         current = capture(self.scene)
         if current == self._last:
             return
-        self.stack.push(_SnapshotCommand(self, self._last, current, label))
+        self.stack.push(_SnapshotCommand(self, self._last, current, label, merge))
         self._last = current
 
     def reset(self) -> None:
