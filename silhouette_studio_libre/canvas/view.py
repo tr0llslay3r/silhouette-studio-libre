@@ -1,6 +1,6 @@
 from enum import Enum
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QTransform
 from PySide6.QtWidgets import QGraphicsView
 
@@ -55,6 +55,8 @@ class CanvasView(QGraphicsView):
     flags.
     """
 
+    toolChanged = Signal(object)
+
     def __init__(self, scene: CanvasScene, parent=None):
         super().__init__(scene, parent)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -85,6 +87,7 @@ class CanvasView(QGraphicsView):
         self.setDragMode(
             QGraphicsView.DragMode.RubberBandDrag if tool is Tool.SELECT else QGraphicsView.DragMode.NoDrag
         )
+        self.toolChanged.emit(tool)
 
     # -- shape creation -------------------------------------------------
 

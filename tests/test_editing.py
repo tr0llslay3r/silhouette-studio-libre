@@ -230,3 +230,23 @@ def test_save_failure_reports_and_keeps_modified(qapp, tmp_path, monkeypatch):
     assert not window._save()
     assert shown
     assert window.is_modified()
+
+
+def test_toolbar_follows_automatic_switch_back_to_select(qapp):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from silhouette_studio_libre.canvas.view import Tool
+
+    window = MainWindow()
+    window.tool_actions[Tool.RECT].trigger()
+    assert window.tool_actions[Tool.RECT].isChecked()
+
+    viewport = window.view.viewport()
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=QPoint(20, 20))
+    QTest.mouseMove(viewport, pos=QPoint(80, 60))
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=QPoint(80, 60))
+
+    assert window.view.tool is Tool.SELECT
+    assert window.tool_actions[Tool.SELECT].isChecked()
+    assert not window.tool_actions[Tool.RECT].isChecked()

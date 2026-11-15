@@ -79,20 +79,24 @@ class MainWindow(QMainWindow):
         tool_group = QActionGroup(self)
         tool_group.setExclusive(True)
 
-        def add_tool_action(label: str, tool: Tool):
+        self.tool_actions: dict[Tool, QAction] = {}
+        for label, tool in (
+            ("Select", Tool.SELECT),
+            ("Rectangle", Tool.RECT),
+            ("Ellipse", Tool.ELLIPSE),
+            ("Path", Tool.PATH),
+            ("Text", Tool.TEXT),
+        ):
             action = QAction(label, self)
             action.setCheckable(True)
-            action.triggered.connect(lambda: self.view.set_tool(tool))
+            action.triggered.connect(lambda _checked=False, tool=tool: self.view.set_tool(tool))
             tool_group.addAction(action)
             bar.addAction(action)
-            return action
-
-        select_action = add_tool_action("Select", Tool.SELECT)
-        add_tool_action("Rectangle", Tool.RECT)
-        add_tool_action("Ellipse", Tool.ELLIPSE)
-        add_tool_action("Path", Tool.PATH)
-        add_tool_action("Text", Tool.TEXT)
-        select_action.setChecked(True)
+            self.tool_actions[tool] = action
+        self.tool_actions[Tool.SELECT].setChecked(True)
+        # The view switches back to Select on its own after each drawn
+        # shape; without this the toolbar kept highlighting the draw tool.
+        self.view.toolChanged.connect(lambda tool: self.tool_actions[tool].setChecked(True))
 
         bar.addSeparator()
         bar.addWidget(QLabel("Line type: "))
