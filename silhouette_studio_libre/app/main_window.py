@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from silhouette_studio_libre.app.color_button import ColorButton
+from silhouette_studio_libre.canvas.boolean_ops import BOOLEAN_OP_LABELS, BooleanOp
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_LABELS, LineType
 from silhouette_studio_libre.canvas.mat import (
     DEFAULT_MATERIAL_COLOR,
@@ -49,6 +50,7 @@ class MainWindow(QMainWindow):
         self._build_materials_dock()
         self._build_menu()
         self._build_edit_menu()
+        self._build_shapes_menu()
 
         # Syncs the scene rect to the media dock's initial selection (a
         # mat preset by default), which also matches the scene's own
@@ -325,6 +327,48 @@ class MainWindow(QMainWindow):
         duplicate_action.setShortcut(QKeySequence("Ctrl+D"))
         duplicate_action.triggered.connect(self.view.duplicate_selection)
         menu.addAction(duplicate_action)
+
+    # -- menu + toolbar: combining shapes ---------------------------------
+
+    def _build_shapes_menu(self) -> None:
+        menu = self.menuBar().addMenu("Shapes")
+        bar = QToolBar("Shapes", self)
+        self.addToolBar(bar)
+
+        self.boolean_actions: dict[BooleanOp, QAction] = {}
+        tooltips = {
+            BooleanOp.WELD: "Merge the selected shapes into one",
+            BooleanOp.SUBTRACT: "Cut every shape above the bottom-most one out of it",
+            BooleanOp.INTERSECT: "Keep only the area where all selected shapes overlap",
+            BooleanOp.EXCLUDE: "Keep everything except where the shapes overlap",
+        }
+        for op in BooleanOp:
+            action = QAction(BOOLEAN_OP_LABELS[op], self)
+            action.setToolTip(tooltips[op])
+            action.setStatusTip(tooltips[op])
+            action.triggered.connect(lambda _checked=False, op=op: self._on_boolean(op))
+            menu.addAction(action)
+            bar.addAction(action)
+            self.boolean_actions[op] = action
+
+        self.scene.selectionChanged.connect(self._update_boolean_actions)
+        self._update_boolean_actions()
+
+    def _update_boolean_actions(self) -> None:
+        enabled = len(self.view.selected_shapes_bottom_to_top()) >= 2
+        for action in self.boolean_actions.values():
+            action.setEnabled(enabled)
+
+    def _on_boolean(self, op: BooleanOp) -> None:
+        outcome = self.view.apply_boolean(op)
+        if not outcome.applied:
+            self.statusBar().showMessage(
+                f"{BOOLEAN_OP_LABELS[op]}: the result would be empty -- do the shapes overlap?", 5000
+            )
+        elif outcome.closed_open_paths:
+            self.statusBar().showMessage(
+                f"{BOOLEAN_OP_LABELS[op]}: open paths were treated as closed. Ctrl+Z to undo.", 5000
+            )
 
     def _on_new(self) -> None:
         self.scene.clear_shapes()

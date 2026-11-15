@@ -4,10 +4,22 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QGraphicsView
 
+from silhouette_studio_libre.canvas.boolean_ops import (
+    BOOLEAN_OP_LABELS,
+    BooleanOp,
+    BooleanOutcome,
+    combine,
+    has_open_subpath,
+)
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
-from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR, clone_shape_item
+from silhouette_studio_libre.canvas.shapes import (
+    DEFAULT_FILL_COLOR,
+    DEFAULT_LINE_COLOR,
+    clone_shape_item,
+    item_geometry_path,
+)
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
 from silhouette_studio_libre.canvas.text_shape import build_text_path
 from silhouette_studio_libre.canvas.undo import UndoHistory
@@ -192,6 +204,35 @@ class CanvasView(QGraphicsView):
             duplicates.append(clone)
         self._select_only(duplicates)
         self.history.record("Duplicate")
+
+    # -- combining shapes (weld / subtract / intersect / exclude) ----------
+
+    def selected_shapes_bottom_to_top(self) -> list:
+        return [item for item in reversed(self.scene().items()) if item.isSelected() and hasattr(item, "line_type")]
+
+    def apply_boolean(self, op: BooleanOp) -> BooleanOutcome:
+        """Replace the selected shapes with one combined path. The result
+        takes line type and colors from the bottom-most shape -- the base
+        that the others are welded onto or cut out of."""
+        items = self.selected_shapes_bottom_to_top()
+        if len(items) < 2:
+            return BooleanOutcome(applied=False, closed_open_paths=False)
+
+        paths = [item_geometry_path(item) for item in items]
+        closed_open_paths = any(has_open_subpath(path) for path in paths)
+        result = combine(paths, op)
+        if result.isEmpty():
+            return BooleanOutcome(applied=False, closed_open_paths=closed_open_paths)
+
+        base = items[0]
+        for item in items:
+            self.scene().removeItem(item)
+        combined = self.scene().add_path(
+            result, base.line_type, line_color=base.line_color, fill_color=base.fill_color
+        )
+        self._select_only([combined])
+        self.history.record(BOOLEAN_OP_LABELS[op])
+        return BooleanOutcome(applied=True, closed_open_paths=closed_open_paths)
 
     # -- zoom -------------------------------------------------------------
 
