@@ -83,6 +83,7 @@ class MainWindow(QMainWindow):
         self.tool_actions: dict[Tool, QAction] = {}
         for label, tool in (
             ("Select", Tool.SELECT),
+            ("Nodes", Tool.NODE),
             ("Rectangle", Tool.RECT),
             ("Ellipse", Tool.ELLIPSE),
             ("Freehand", Tool.PATH),
@@ -98,7 +99,7 @@ class MainWindow(QMainWindow):
         self.tool_actions[Tool.SELECT].setChecked(True)
         # The view switches back to Select on its own after each drawn
         # shape; without this the toolbar kept highlighting the draw tool.
-        self.view.toolChanged.connect(lambda tool: self.tool_actions[tool].setChecked(True))
+        self.view.toolChanged.connect(self._on_tool_changed)
 
         bar.addSeparator()
         bar.addWidget(QLabel("Line type: "))
@@ -122,6 +123,21 @@ class MainWindow(QMainWindow):
         # Keeps these controls showing the selected shape's own line
         # type/colors instead of whatever was last picked for new shapes.
         self.scene.selectionChanged.connect(self._sync_shape_controls_from_selection)
+
+    def _on_tool_changed(self, tool: Tool) -> None:
+        self.tool_actions[tool].setChecked(True)
+        # The pen and node tools rely on gestures (double-click, Alt-drag)
+        # that nothing on screen would otherwise reveal.
+        hints = {
+            Tool.NODE: "Click a shape to edit its points. Drag points or handles (Alt: break a smooth point); "
+            "double-click the outline to add a point, a point to toggle corner/smooth; Delete removes it.",
+            Tool.BEZIER: "Click: corner point. Drag: smooth point. Click the start point to close; "
+            "double-click or Enter to finish; Backspace removes the last point; Esc discards.",
+        }
+        if tool in hints:
+            self.statusBar().showMessage(hints[tool])
+        else:
+            self.statusBar().clearMessage()
 
     def _on_line_type_changed(self, index: int) -> None:
         line_type = self.line_type_combo.itemData(index)

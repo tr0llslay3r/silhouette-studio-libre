@@ -160,15 +160,20 @@ def item_geometry_path(item) -> QPainterPath:
     path padded by half the pen width), which is a hit-testing shape, not
     the geometry the cutter should follow.
     """
+    return item.sceneTransform().map(item_local_path(item))
+
+
+def item_local_path(item) -> QPainterPath:
+    """The item's true outline as a path in its own local coordinates."""
     if isinstance(item, RectShapeItem):
         path = QPainterPath()
         path.addRect(item.rect())
-    elif isinstance(item, EllipseShapeItem):
+        return path
+    if isinstance(item, EllipseShapeItem):
         path = QPainterPath()
         path.addEllipse(item.rect())
-    else:
-        path = QPainterPath(item.path())
-    return item.sceneTransform().map(path)
+        return path
+    return QPainterPath(item.path())
 
 
 def scene_geometry_rect(item):

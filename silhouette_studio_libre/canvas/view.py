@@ -5,6 +5,7 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransfo
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsView
 
 from silhouette_studio_libre.canvas.bezier import BezierNode, build_path, preview_path
+from silhouette_studio_libre.canvas.node_tool import NodeEditTool
 
 from silhouette_studio_libre.canvas.boolean_ops import (
     BOOLEAN_OP_LABELS,
@@ -60,6 +61,7 @@ class Tool(Enum):
     PATH = "path"
     TEXT = "text"
     BEZIER = "bezier"
+    NODE = "node"
 
 
 # Pen tool: how close (screen px) a click must land to the first node to
@@ -94,6 +96,7 @@ class CanvasView(QGraphicsView):
         self.default_fill_color = DEFAULT_FILL_COLOR
         self.selection_controller = SelectionHandleController(scene)
         self.history = UndoHistory(scene, self)
+        self.node_tool = NodeEditTool(self)
         self._draw_start: QPointF | None = None
         self._draw_item = None
         self._clipboard: list = []
@@ -117,6 +120,8 @@ class CanvasView(QGraphicsView):
         if self.tool is Tool.BEZIER and tool is not Tool.BEZIER:
             # Switching away mid-drawing keeps what was drawn so far.
             self._commit_bezier(closed=False)
+        if self.tool is Tool.NODE and tool is not Tool.NODE:
+            self.node_tool.deactivate()
         self.tool = tool
         self.setDragMode(
             QGraphicsView.DragMode.RubberBandDrag if tool is Tool.SELECT else QGraphicsView.DragMode.NoDrag
@@ -135,6 +140,11 @@ class CanvasView(QGraphicsView):
 
         if self.tool is Tool.BEZIER:
             self._bezier_press(event.position())
+            event.accept()
+            return
+
+        if self.tool is Tool.NODE:
+            self.node_tool.press(event.position(), event.modifiers())
             event.accept()
             return
 
@@ -172,6 +182,11 @@ class CanvasView(QGraphicsView):
             event.accept()
             return
 
+        if self.tool is Tool.NODE:
+            self.node_tool.move(event.position())
+            event.accept()
+            return
+
         if self._draw_item is None or self._draw_start is None:
             return
         pos = self.mapToScene(event.position().toPoint())
@@ -198,6 +213,11 @@ class CanvasView(QGraphicsView):
             event.accept()
             return
 
+        if self.tool is Tool.NODE:
+            self.node_tool.release()
+            event.accept()
+            return
+
         if self._draw_item is not None:
             self.scene().clearSelection()
             self._draw_item.setSelected(True)
@@ -217,6 +237,10 @@ class CanvasView(QGraphicsView):
         if self.tool is Tool.BEZIER:
             # The double-click's first press already placed the end node.
             self.finish_bezier(closed=False)
+            event.accept()
+            return
+        if self.tool is Tool.NODE:
+            self.node_tool.double_click(event.position())
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
@@ -525,20 +549,28 @@ class CanvasView(QGraphicsView):
         self.selection_controller.refresh()
         self.history.record(label)
 
+    def _tool_owns_key(self, key) -> bool:
+        """Keys the active editing tool needs, ahead of window-wide
+        shortcuts -- otherwise Backspace/Delete would delete the selected
+        shapes instead of the last pen node or the selected path node."""
+        if self.tool is Tool.BEZIER:
+            return bool(self._bezier_nodes) and key in _BEZIER_KEYS
+        if self.tool is Tool.NODE:
+            return self.node_tool.wants_key(key)
+        return False
+
     def event(self, event):
-        if (
-            event.type() == QEvent.Type.ShortcutOverride
-            and self.tool is Tool.BEZIER
-            and self._bezier_nodes
-            and event.key() in _BEZIER_KEYS
-        ):
+        if event.type() == QEvent.Type.ShortcutOverride and self._tool_owns_key(event.key()):
             event.accept()  # deliver it to keyPressEvent instead of a shortcut
             return True
         return super().event(event)
 
     def keyPressEvent(self, event):
-        if self.tool is Tool.BEZIER and self._bezier_nodes and event.key() in _BEZIER_KEYS:
-            self._bezier_key(event.key())
+        if self._tool_owns_key(event.key()):
+            if self.tool is Tool.BEZIER:
+                self._bezier_key(event.key())
+            else:
+                self.node_tool.key(event.key())
             event.accept()
             return
         direction = _NUDGE_DIRECTIONS.get(event.key())
