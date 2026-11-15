@@ -1,7 +1,7 @@
 from enum import Enum
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QBrush, QColor, QMouseEvent, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsView
 
 from silhouette_studio_libre.canvas.bezier import BezierNode, build_path, preview_path
@@ -106,6 +106,7 @@ class CanvasView(QGraphicsView):
         self._bezier_press_pos = QPointF()
         self._bezier_cursor = QPointF()
         self._bezier_preview_items: list = []
+        self._shift_extends_selection = False
 
     def fit_mat(self) -> None:
         """Frame the whole mat in the viewport, with a little breathing
@@ -134,7 +135,13 @@ class CanvasView(QGraphicsView):
 
     def mousePressEvent(self, event):
         if self.tool is Tool.SELECT:
-            super().mousePressEvent(event)
+            # Shift-click / Shift-rubber-band should add to the selection, as
+            # in most design tools. Qt already does exactly that for Ctrl, so
+            # the gesture is passed on as if Ctrl were held -- except on a
+            # resize handle, where Shift means "keep proportions".
+            on_handle = any(self.selection_controller.is_handle(item) for item in self.items(event.position().toPoint()))
+            self._shift_extends_selection = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier) and not on_handle
+            super().mousePressEvent(self._as_selection_gesture(event))
             self.selection_controller.refresh()
             return
 
@@ -168,12 +175,42 @@ class CanvasView(QGraphicsView):
             self._draw_item = self.scene().add_path(path, self.default_line_type, **colors)
         event.accept()
 
+    def _as_selection_gesture(self, event):
+        """The event as Qt's selection handling should see it: with Ctrl
+        added while a Shift gesture is extending the selection. Applied to
+        the press, every move and the release alike, since Qt decides about
+        toggling a clicked item only on release."""
+        if not self._shift_extends_selection:
+            return event
+        return QMouseEvent(
+            event.type(),
+            event.position(),
+            event.globalPosition(),
+            event.button(),
+            event.buttons(),
+            event.modifiers() | Qt.KeyboardModifier.ControlModifier,
+        )
+
+    def select_all(self) -> None:
+        """Ctrl+A. One setSelectionArea call instead of selecting shape by
+        shape, so listeners see a single selectionChanged."""
+        if self.tool is not Tool.SELECT:
+            self.set_tool(Tool.SELECT)
+        scene = self.scene()
+        if not scene.shape_items():
+            return
+        everything = QPainterPath()
+        everything.addRect(scene.itemsBoundingRect().adjusted(-1, -1, 1, 1))
+        scene.setSelectionArea(
+            everything, Qt.ItemSelectionOperation.ReplaceSelection, Qt.ItemSelectionMode.IntersectsItemShape
+        )
+
     def _default_color_kwargs(self) -> dict:
         return {"line_color": self.default_line_color, "fill_color": self.default_fill_color}
 
     def mouseMoveEvent(self, event):
         if self.tool is Tool.SELECT:
-            super().mouseMoveEvent(event)
+            super().mouseMoveEvent(self._as_selection_gesture(event))
             self.selection_controller.refresh()
             return
 
@@ -200,7 +237,8 @@ class CanvasView(QGraphicsView):
 
     def mouseReleaseEvent(self, event):
         if self.tool is Tool.SELECT:
-            super().mouseReleaseEvent(event)
+            super().mouseReleaseEvent(self._as_selection_gesture(event))
+            self._shift_extends_selection = False
             self.selection_controller.refresh()
             # A drag-move or a resize-handle drag both end here; a plain
             # click or rubber-band selection changes nothing and records

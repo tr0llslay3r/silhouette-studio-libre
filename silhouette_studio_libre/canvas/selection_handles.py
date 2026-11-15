@@ -128,6 +128,9 @@ class SelectionHandleController:
                 self._handles[anchor] = handle
             self.refresh()
 
+    def is_handle(self, item) -> bool:
+        return item in self._handles.values()
+
     def _clear_handles(self) -> None:
         for handle in self._handles.values():
             self.scene.removeItem(handle)

@@ -397,6 +397,12 @@ class MainWindow(QMainWindow):
         menu.addAction(redo_action)
 
         menu.addSeparator()
+        select_all_action = QAction("Select All", self)
+        select_all_action.setShortcut(QKeySequence.StandardKey.SelectAll)
+        select_all_action.triggered.connect(self.view.select_all)
+        menu.addAction(select_all_action)
+
+        menu.addSeparator()
         copy_action = QAction("Copy", self)
         copy_action.setShortcut(QKeySequence.StandardKey.Copy)
         copy_action.triggered.connect(self.view.copy_selection)
