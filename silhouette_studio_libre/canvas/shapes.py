@@ -17,7 +17,7 @@ import uuid
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QStyle
 
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_DASH_STYLES, LineType
 
@@ -103,9 +103,46 @@ class ShapeMixin:
 
 
 class RectShapeItem(ShapeMixin, QGraphicsRectItem):
-    def __init__(self, rect, line_type: LineType = LineType.CUT, **attributes):
+    """A rectangle, optionally with rounded corners.
+
+    corner_radius is in mm and stays exact when the rectangle is resized
+    (rather than the corners being stretched along with it); it is limited
+    to half the shorter side, where the short sides become semicircles.
+    """
+
+    def __init__(self, rect, line_type: LineType = LineType.CUT, corner_radius: float = 0.0, **attributes):
         QGraphicsRectItem.__init__(self, rect)
+        self._corner_radius = max(0.0, float(corner_radius))
         ShapeMixin.__init__(self, line_type, **attributes)
+
+    @property
+    def corner_radius(self) -> float:
+        return self._corner_radius
+
+    @corner_radius.setter
+    def corner_radius(self, value: float) -> None:
+        self._corner_radius = max(0.0, float(value))
+        self.update()
+
+    def effective_corner_radius(self) -> float:
+        rect = self.rect()
+        return min(self._corner_radius, abs(rect.width()) / 2, abs(rect.height()) / 2)
+
+    def paint(self, painter, option, widget=None) -> None:
+        radius = self.effective_corner_radius()
+        if radius <= 0:
+            super().paint(painter, option, widget)
+            return
+        painter.setPen(self.pen())
+        painter.setBrush(self.brush())
+        painter.drawRoundedRect(self.rect(), radius, radius)
+        if option.state & QStyle.StateFlag.State_Selected:
+            # What QGraphicsRectItem draws for a selected item: a dashed
+            # frame around the bounds.
+            frame = QPen(QColor(Qt.GlobalColor.black), 0, Qt.PenStyle.DashLine)
+            painter.setPen(frame)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(self.rect())
 
 
 class EllipseShapeItem(ShapeMixin, QGraphicsEllipseItem):
@@ -127,7 +164,7 @@ def clone_shape_item(item):
     own groups."""
     attributes = {"line_color": item.line_color, "fill_color": item.fill_color, "group_path": item.group_path}
     if isinstance(item, RectShapeItem):
-        clone = RectShapeItem(QRectF(item.rect()), item.line_type, **attributes)
+        clone = RectShapeItem(QRectF(item.rect()), item.line_type, corner_radius=item.corner_radius, **attributes)
     elif isinstance(item, EllipseShapeItem):
         clone = EllipseShapeItem(QRectF(item.rect()), item.line_type, **attributes)
     elif isinstance(item, PathShapeItem):
@@ -167,7 +204,11 @@ def item_local_path(item) -> QPainterPath:
     """The item's true outline as a path in its own local coordinates."""
     if isinstance(item, RectShapeItem):
         path = QPainterPath()
-        path.addRect(item.rect())
+        radius = item.effective_corner_radius()
+        if radius > 0:
+            path.addRoundedRect(item.rect(), radius, radius)
+        else:
+            path.addRect(item.rect())
         return path
     if isinstance(item, EllipseShapeItem):
         path = QPainterPath()
@@ -201,10 +242,12 @@ def set_item_local_rect(item, new_local_rect) -> None:
     from PySide6.QtGui import QTransform
 
     old_rect = item.path().boundingRect()
-    if old_rect.width() == 0 or old_rect.height() == 0:
+    if old_rect.width() == 0 and old_rect.height() == 0:
         return
-    sx = new_local_rect.width() / old_rect.width()
-    sy = new_local_rect.height() / old_rect.height()
+    # A straight horizontal/vertical line has no height/width to scale;
+    # it just keeps that dimension (zero) and scales along the other.
+    sx = new_local_rect.width() / old_rect.width() if old_rect.width() else 1.0
+    sy = new_local_rect.height() / old_rect.height() if old_rect.height() else 1.0
     transform = QTransform()
     transform.translate(new_local_rect.left(), new_local_rect.top())
     transform.scale(sx, sy)

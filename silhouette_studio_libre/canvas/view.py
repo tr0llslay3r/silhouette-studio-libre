@@ -19,13 +19,25 @@ from silhouette_studio_libre.canvas.boolean_ops import (
 from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.path_smoothing import smooth_path
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.shape_geometry import (
+    DEFAULT_INNER_RATIO,
+    DEFAULT_POINTS,
+    DEFAULT_SIDES,
+    constrain_angle,
+    line_path,
+    polygon_path,
+    square_rect,
+    star_path,
+)
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
 from silhouette_studio_libre.canvas.snapping import SnapGuides, Snapper, threshold_mm
 from silhouette_studio_libre.canvas.shapes import (
     DEFAULT_FILL_COLOR,
     DEFAULT_LINE_COLOR,
     PathShapeItem,
+    RectShapeItem,
     clone_shapes,
+    scene_geometry_rect,
     item_geometry_path,
     new_group_id,
 )
@@ -56,14 +68,24 @@ _NUDGE_MM = 1.0
 _NUDGE_SHIFT_MM = 10.0
 
 
+# Tools drawn by dragging out a box; Shift makes the box square.
+_BOX_TOOLS = None  # filled in below the enum
+
+
 class Tool(Enum):
     SELECT = "select"
     RECT = "rect"
     ELLIPSE = "ellipse"
+    LINE = "line"
+    POLYGON = "polygon"
+    STAR = "star"
     PATH = "path"
     TEXT = "text"
     BEZIER = "bezier"
     NODE = "node"
+
+
+_BOX_TOOLS = frozenset({Tool.RECT, Tool.ELLIPSE, Tool.POLYGON, Tool.STAR})
 
 
 # Pen tool: how close (screen px) a click must land to the first node to
@@ -108,6 +130,11 @@ class CanvasView(QGraphicsView):
         self.default_line_type = LineType.CUT
         self.default_line_color = DEFAULT_LINE_COLOR
         self.default_fill_color = DEFAULT_FILL_COLOR
+        # Shape tool options (the main window's shape-options bar edits these).
+        self.corner_radius = 0.0
+        self.polygon_sides = DEFAULT_SIDES
+        self.star_points = DEFAULT_POINTS
+        self.star_inner_ratio = DEFAULT_INNER_RATIO
         self.selection_controller = SelectionHandleController(scene)
         self.snapper = Snapper(scene)
         self.snap_guides = SnapGuides(scene)
@@ -190,13 +217,17 @@ class CanvasView(QGraphicsView):
             return
 
         self._draw_start = self.mapToScene(event.position().toPoint())
-        if self.tool in (Tool.RECT, Tool.ELLIPSE):
+        if self.tool is not Tool.PATH:
             self._draw_start = self.snap_scene_point(self._draw_start, event.modifiers())
         colors = self._default_color_kwargs()
         if self.tool is Tool.RECT:
             self._draw_item = self.scene().add_rect(
                 QRectF(self._draw_start, self._draw_start), self.default_line_type, **colors
             )
+            self._draw_item.corner_radius = self.corner_radius
+        elif self.tool in (Tool.LINE, Tool.POLYGON, Tool.STAR):
+            # Geometry follows on the first move (an empty path until then).
+            self._draw_item = self.scene().add_path(QPainterPath(), self.default_line_type, **colors)
         elif self.tool is Tool.ELLIPSE:
             self._draw_item = self.scene().add_ellipse(
                 QRectF(self._draw_start, self._draw_start), self.default_line_type, **colors
@@ -265,9 +296,24 @@ class CanvasView(QGraphicsView):
         if self._draw_item is None or self._draw_start is None:
             return
         pos = self.mapToScene(event.position().toPoint())
-        if self.tool in (Tool.RECT, Tool.ELLIPSE):
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if self.tool in _BOX_TOOLS:
             pos = self.snap_scene_point(pos, event.modifiers(), exclude=[self._draw_item])
-            self._draw_item.setRect(QRectF(self._draw_start, pos).normalized())
+            box = square_rect(self._draw_start, pos) if shift else QRectF(self._draw_start, pos).normalized()
+            if self.tool is Tool.POLYGON:
+                self._draw_item.setPath(polygon_path(box, self.polygon_sides))
+            elif self.tool is Tool.STAR:
+                self._draw_item.setPath(star_path(box, self.star_points, self.star_inner_ratio))
+            else:
+                self._draw_item.setRect(box)
+        elif self.tool is Tool.LINE:
+            if shift:
+                # Angle steps rather than snap targets: the two would fight.
+                self.snap_guides.clear()
+                pos = constrain_angle(self._draw_start, pos)
+            else:
+                pos = self.snap_scene_point(pos, event.modifiers(), exclude=[self._draw_item])
+            self._draw_item.setPath(line_path(self._draw_start, pos))
         elif self.tool is Tool.PATH and self._freehand_path is not None:
             self._freehand_path.lineTo(pos)
             self._draw_item.setPath(self._freehand_path)
@@ -306,6 +352,10 @@ class CanvasView(QGraphicsView):
 
         if self._draw_item is not None and self._freehand_path is not None:
             self._finish_freehand()
+        if self._draw_item is not None and self._is_degenerate(self._draw_item):
+            # A click without a drag: nothing worth keeping.
+            self.scene().removeItem(self._draw_item)
+            self._draw_item = None
         if self._draw_item is not None:
             self.scene().clearSelection()
             self._draw_item.setSelected(True)
@@ -791,6 +841,13 @@ class CanvasView(QGraphicsView):
         self._reinsert(order, [offset_item])
         self.history.record("Offset")
         return offset_item
+
+    @staticmethod
+    def _is_degenerate(item) -> bool:
+        rect = scene_geometry_rect(item)
+        if isinstance(item, PathShapeItem) and item.path().elementCount() == 2:  # a line
+            return rect.width() < 1e-6 and rect.height() < 1e-6
+        return rect.width() < 1e-6 or rect.height() < 1e-6
 
     # -- smoothing ------------------------------------------------------------
 

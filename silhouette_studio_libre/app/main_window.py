@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
+    QSpinBox,
     QFileDialog,
     QFormLayout,
     QInputDialog,
@@ -39,6 +40,8 @@ from silhouette_studio_libre.canvas.mat import (
     MediaType,
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.shape_geometry import MAX_POINTS, MAX_SIDES, MIN_POINTS, MIN_SIDES
+from silhouette_studio_libre.canvas.shapes import RectShapeItem
 from silhouette_studio_libre.canvas.snapping import GRID_SPACINGS_MM
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
 from silhouette_studio_libre.canvas.transforms import Alignment, group_scene_rect
@@ -61,6 +64,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.ruler_frame)
 
         self._build_tool_bar()
+        self._build_shape_options_bar()
         self._build_transform_dock()
         self._build_media_dock()
         self._build_materials_dock()
@@ -95,6 +99,9 @@ class MainWindow(QMainWindow):
             ("Nodes", Tool.NODE),
             ("Rectangle", Tool.RECT),
             ("Ellipse", Tool.ELLIPSE),
+            ("Line", Tool.LINE),
+            ("Polygon", Tool.POLYGON),
+            ("Star", Tool.STAR),
             ("Freehand", Tool.PATH),
             ("Bézier", Tool.BEZIER),
             ("Text", Tool.TEXT),
@@ -142,11 +149,95 @@ class MainWindow(QMainWindow):
             "double-click the outline to add a point, a point to toggle corner/smooth; Delete removes it.",
             Tool.BEZIER: "Click: corner point. Drag: smooth point. Click the start point to close; "
             "double-click or Enter to finish; Backspace removes the last point; Esc discards.",
+            Tool.LINE: "Drag to draw a line. Shift: 15° steps.",
+            Tool.RECT: "Drag to draw a rectangle. Shift: square. Corner radius in the bar above.",
+            Tool.ELLIPSE: "Drag to draw an ellipse. Shift: circle.",
+            Tool.POLYGON: "Drag to draw a polygon filling the box. Shift: regular. Number of sides in the bar above.",
+            Tool.STAR: "Drag to draw a star filling the box. Shift: regular. Points and inner radius in the bar above.",
         }
         if tool in hints:
             self.statusBar().showMessage(hints[tool])
         else:
             self.statusBar().clearMessage()
+        self._update_shape_options()
+
+    # -- shape options bar: corner radius, polygon sides, star points ------------
+
+    def _build_shape_options_bar(self) -> None:
+        self.addToolBarBreak()
+        bar = QToolBar("Shape options", self)
+        bar.setObjectName("shape-options")
+        self.addToolBar(bar)
+        self.shape_options_bar = bar
+
+        def spin(minimum, maximum, value, suffix="", decimals=None):
+            box = QDoubleSpinBox() if decimals is not None else QSpinBox()
+            if decimals is not None:
+                box.setDecimals(decimals)
+            box.setRange(minimum, maximum)
+            box.setValue(value)
+            box.setSuffix(suffix)
+            return box
+
+        self.corner_radius_spin = spin(0.0, 500.0, self.view.corner_radius, " mm", decimals=1)
+        self.corner_radius_spin.setToolTip("Rounded corners for new rectangles, and for the selected ones")
+        self.corner_radius_spin.valueChanged.connect(self._on_corner_radius_changed)
+        self.polygon_sides_spin = spin(MIN_SIDES, MAX_SIDES, self.view.polygon_sides)
+        self.polygon_sides_spin.valueChanged.connect(lambda value: setattr(self.view, "polygon_sides", value))
+        self.star_points_spin = spin(MIN_POINTS, MAX_POINTS, self.view.star_points)
+        self.star_points_spin.valueChanged.connect(lambda value: setattr(self.view, "star_points", value))
+        self.star_inner_spin = spin(5, 95, round(self.view.star_inner_ratio * 100), " %")
+        self.star_inner_spin.setToolTip("Inner radius as a share of the outer one: small = spiky, large = blunt")
+        self.star_inner_spin.valueChanged.connect(lambda value: setattr(self.view, "star_inner_ratio", value / 100))
+
+        # Each option as a (label, widget) pair of toolbar actions, so a
+        # whole option can be shown or hidden.
+        self._shape_option_actions = {}
+        for key, label, widget in (
+            ("corner_radius", "Corner radius: ", self.corner_radius_spin),
+            ("sides", "Sides: ", self.polygon_sides_spin),
+            ("points", "Points: ", self.star_points_spin),
+            ("inner", "Inner radius: ", self.star_inner_spin),
+        ):
+            self._shape_option_actions[key] = (bar.addWidget(QLabel(label)), bar.addWidget(widget))
+        self._no_shape_options = bar.addWidget(QLabel("No options for this tool or selection."))
+        self._no_shape_options.defaultWidget().setEnabled(False)
+
+        self.scene.selectionChanged.connect(self._update_shape_options)
+        self._update_shape_options()
+
+    def _selected_rects(self) -> list:
+        return [item for item in self.view.selected_shapes_bottom_to_top() if isinstance(item, RectShapeItem)]
+
+    def _update_shape_options(self) -> None:
+        if not isValid(self.scene):  # the scene is being torn down
+            return
+        tool = self.view.tool
+        rects = self._selected_rects() if tool is Tool.SELECT else []
+        visible = {
+            "corner_radius": tool is Tool.RECT or bool(rects),
+            "sides": tool is Tool.POLYGON,
+            "points": tool is Tool.STAR,
+            "inner": tool is Tool.STAR,
+        }
+        for key, actions in self._shape_option_actions.items():
+            for action in actions:
+                action.setVisible(visible[key])
+        self._no_shape_options.setVisible(not any(visible.values()))
+        # Show the selected rectangle's own radius (without applying it).
+        value = rects[0].corner_radius if rects else self.view.corner_radius
+        self.corner_radius_spin.blockSignals(True)
+        self.corner_radius_spin.setValue(value)
+        self.corner_radius_spin.blockSignals(False)
+
+    def _on_corner_radius_changed(self, value: float) -> None:
+        rects = self._selected_rects() if self.view.tool is Tool.SELECT else []
+        if not rects:
+            self.view.corner_radius = value
+            return
+        for item in rects:
+            item.corner_radius = value
+        self.view.history.record("Corner radius", merge=True)
 
     def _on_line_type_changed(self, index: int) -> None:
         line_type = self.line_type_combo.itemData(index)

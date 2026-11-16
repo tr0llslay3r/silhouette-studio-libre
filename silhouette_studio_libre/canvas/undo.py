@@ -29,6 +29,7 @@ class _ShapeState:
     line_rgba: int = field(compare=False)
     fill_rgba: int = field(compare=False)
     group_path: tuple = field(compare=False)
+    corner_radius: float = field(default=0.0, compare=False)
 
 
 def _path_key(path: QPainterPath) -> tuple:
@@ -44,6 +45,8 @@ def capture(scene) -> tuple:
             kind = "rect" if isinstance(item, RectShapeItem) else "ellipse"
             geometry = QRectF(item.rect())
             geometry_key = (geometry.x(), geometry.y(), geometry.width(), geometry.height())
+            if isinstance(item, RectShapeItem):
+                geometry_key += (item.corner_radius,)
         else:
             kind = "path"
             geometry = QPainterPath(item.path())
@@ -51,7 +54,10 @@ def capture(scene) -> tuple:
         pos = (item.pos().x(), item.pos().y())
         line_rgba, fill_rgba = item.line_color.rgba(), item.fill_color.rgba()
         key = (kind, geometry_key, pos, item.line_type.value, line_rgba, fill_rgba, item.group_path)
-        states.append(_ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba, item.group_path))
+        radius = item.corner_radius if isinstance(item, RectShapeItem) else 0.0
+        states.append(
+            _ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba, item.group_path, radius)
+        )
     return tuple(states)
 
 
@@ -67,6 +73,8 @@ def restore(scene, snapshot: tuple) -> None:
             fill_color=QColor.fromRgba(state.fill_rgba),
             group_path=state.group_path,
         )
+        if state.kind == "rect":
+            item.corner_radius = state.corner_radius
         item.setPos(*state.pos)
         scene.addItem(item)
 
