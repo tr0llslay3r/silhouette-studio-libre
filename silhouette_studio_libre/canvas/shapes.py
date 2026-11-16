@@ -15,11 +15,12 @@ state, so color pickers (including alpha) are the only UI needed.
 
 import uuid
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QStyle
 
 from silhouette_studio_libre.canvas.line_type import LINE_TYPE_DASH_STYLES, LineType
+from silhouette_studio_libre.canvas.text_shape import TextStyle, build_text_path
 
 _SHARED_FLAGS = (
     QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
@@ -157,6 +158,56 @@ class PathShapeItem(ShapeMixin, QGraphicsPathItem):
         ShapeMixin.__init__(self, line_type, **attributes)
 
 
+class TextShapeItem(PathShapeItem):
+    """Text that is still editable: shown and cut as its outline (it *is*
+    a path item, so everything that works on paths works on it), but it
+    also keeps the text and style to rebuild that outline from.
+
+    text_transform maps the plain outline (as build_text_path makes it,
+    first baseline starting at the origin) onto the item's local
+    coordinates. Resizing, mirroring and rotating go through
+    apply_local_transform, which updates it, so edited text keeps the
+    size, slant and orientation the old text had been given.
+    """
+
+    def __init__(
+        self,
+        text: str,
+        style: TextStyle,
+        text_transform: QTransform,
+        line_type: LineType = LineType.CUT,
+        path: QPainterPath | None = None,
+        **attributes,
+    ):
+        self.text = text
+        self.style = style
+        self.text_transform = QTransform(text_transform)
+        if path is None:
+            path = self._outline()
+        super().__init__(path, line_type, **attributes)
+
+    def _outline(self) -> QPainterPath:
+        return self.text_transform.map(build_text_path(self.text, self.style.font(), QPointF(0, 0)))
+
+    def set_text(self, text: str, style: TextStyle) -> None:
+        self.text = text
+        self.style = style
+        self.setPath(self._outline())
+
+    def shape(self) -> QPainterPath:
+        """Clickable area: the text's whole box, not just the glyph
+        outlines -- otherwise a click between two letters (or inside an
+        unfilled letter) would miss the text."""
+        area = QPainterPath()
+        area.addRect(self.path().boundingRect())
+        return area
+
+    def apply_local_transform(self, transform: QTransform) -> None:
+        """Transform the outline in local coordinates, remembering it."""
+        self.text_transform = self.text_transform * transform
+        self.setPath(transform.map(self.path()))
+
+
 def clone_shape_item(item):
     """A detached copy of item (same class, geometry, position, line type,
     colors and group path), not yet added to any scene. Copying several
@@ -167,6 +218,10 @@ def clone_shape_item(item):
         clone = RectShapeItem(QRectF(item.rect()), item.line_type, corner_radius=item.corner_radius, **attributes)
     elif isinstance(item, EllipseShapeItem):
         clone = EllipseShapeItem(QRectF(item.rect()), item.line_type, **attributes)
+    elif isinstance(item, TextShapeItem):
+        clone = TextShapeItem(
+            item.text, item.style, item.text_transform, item.line_type, path=QPainterPath(item.path()), **attributes
+        )
     elif isinstance(item, PathShapeItem):
         clone = PathShapeItem(QPainterPath(item.path()), item.line_type, **attributes)
     else:
@@ -239,8 +294,6 @@ def set_item_local_rect(item, new_local_rect) -> None:
         item.setRect(new_local_rect)
         return
 
-    from PySide6.QtGui import QTransform
-
     old_rect = item.path().boundingRect()
     if old_rect.width() == 0 and old_rect.height() == 0:
         return
@@ -252,4 +305,7 @@ def set_item_local_rect(item, new_local_rect) -> None:
     transform.translate(new_local_rect.left(), new_local_rect.top())
     transform.scale(sx, sy)
     transform.translate(-old_rect.left(), -old_rect.top())
-    item.setPath(transform.map(item.path()))
+    if isinstance(item, TextShapeItem):
+        item.apply_local_transform(transform)
+    else:
+        item.setPath(transform.map(item.path()))

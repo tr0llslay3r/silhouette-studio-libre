@@ -17,7 +17,7 @@ from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
 
 from silhouette_studio_libre.canvas.node_editing import EditablePath, NodeRef
-from silhouette_studio_libre.canvas.shapes import PathShapeItem, item_local_path
+from silhouette_studio_libre.canvas.shapes import PathShapeItem, TextShapeItem, item_local_path
 
 _HIT_PX = 7
 _OUTLINE_SAMPLES = 40  # per segment, for finding where a double-click hits the outline
@@ -151,7 +151,9 @@ class NodeEditTool:
     def _before_edit(self) -> None:
         """Swap a rect/ellipse for an equivalent path the first time it's
         actually edited, at the same stacking position."""
-        if isinstance(self.target, PathShapeItem):
+        # Plain paths are edited in place. Text becomes a plain path here
+        # too: an edited outline no longer matches its text.
+        if isinstance(self.target, PathShapeItem) and not isinstance(self.target, TextShapeItem):
             return
         old = self.target
         replacement = PathShapeItem(

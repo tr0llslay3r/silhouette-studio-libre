@@ -36,13 +36,14 @@ from silhouette_studio_libre.canvas.shapes import (
     DEFAULT_LINE_COLOR,
     PathShapeItem,
     RectShapeItem,
+    TextShapeItem,
     clone_shapes,
     scene_geometry_rect,
     item_geometry_path,
     new_group_id,
 )
 from silhouette_studio_libre.canvas.text_dialog import TextInputDialog
-from silhouette_studio_libre.canvas.text_shape import build_text_path
+from silhouette_studio_libre.canvas.text_shape import TextStyle
 from silhouette_studio_libre.canvas.transforms import (
     Alignment,
     about_center,
@@ -135,6 +136,7 @@ class CanvasView(QGraphicsView):
         self.polygon_sides = DEFAULT_SIDES
         self.star_points = DEFAULT_POINTS
         self.star_inner_ratio = DEFAULT_INNER_RATIO
+        self._last_text_style: TextStyle | None = None  # new text starts in the last style used
         self.selection_controller = SelectionHandleController(scene)
         self.snapper = Snapper(scene)
         self.snap_guides = SnapGuides(scene)
@@ -382,6 +384,12 @@ class CanvasView(QGraphicsView):
             self.node_tool.double_click(event.position())
             event.accept()
             return
+        if self.tool is Tool.SELECT and event.button() == Qt.MouseButton.LeftButton:
+            text_item = self._text_item_at(event.position().toPoint())
+            if text_item is not None:
+                event.accept()
+                self.edit_text_item(text_item)
+                return
         super().mouseDoubleClickEvent(event)
 
     def finish_bezier(self, closed: bool = False) -> None:
@@ -485,22 +493,86 @@ class CanvasView(QGraphicsView):
     # -- text: one-shot dialog, converted straight to a path -------------
 
     def _prompt_for_text(self, scene_pos: QPointF) -> None:
-        result = TextInputDialog.get_text_and_font(self)
+        existing = self._text_item_at(self.mapFromScene(scene_pos))
+        if existing is not None:
+            # Clicking existing text with the text tool edits it.
+            self.set_tool(Tool.SELECT)
+            self.edit_text_item(existing)
+            return
+        result = TextInputDialog.get_text_and_style(self, style=self._last_text_style)
         self.set_tool(Tool.SELECT)
         if result is not None:
-            text, font = result
-            self.add_text_item(scene_pos, text, font)
+            text, style = result
+            self.add_text_item(scene_pos, text, style)
 
-    def add_text_item(self, scene_pos: QPointF, text: str, font):
+    def add_text_item(self, scene_pos: QPointF, text: str, style):
         """Split out from _prompt_for_text so this can be driven directly
         (tests, or any future non-dialog entry point) without going
-        through the modal QDialog."""
-        path = build_text_path(text, font, scene_pos)
-        item = self.scene().add_path(path, self.default_line_type, **self._default_color_kwargs())
+        through the modal QDialog. style: a TextStyle or a QFont."""
+        if not isinstance(style, TextStyle):
+            style = TextStyle.from_font(style)
+        self._last_text_style = style
+        item = TextShapeItem(
+            text,
+            style,
+            QTransform.fromTranslate(scene_pos.x(), scene_pos.y()),
+            self.default_line_type,
+            **self._default_color_kwargs(),
+        )
+        self.scene().addItem(item)
         self.scene().clearSelection()
         item.setSelected(True)
         self.history.record("Add text")
         return item
+
+    def _text_item_at(self, view_pos) -> "TextShapeItem | None":
+        for item in self.items(view_pos):
+            if isinstance(item, TextShapeItem):
+                return item
+        return None
+
+    def edit_text_item(self, item) -> bool:
+        """Open the text dialog for an existing text item; returns whether
+        it changed."""
+        result = TextInputDialog.get_text_and_style(self, item.text, item.style)
+        if result is None:
+            return False
+        return self.set_text_of(item, *result)
+
+    def set_text_of(self, item, text: str, style) -> bool:
+        """New text and style for a text item, keeping its size changes,
+        mirroring and rotation (see TextShapeItem.text_transform)."""
+        if (text, style) == (item.text, item.style):
+            return False
+        item.set_text(text, style)
+        self._last_text_style = style
+        self.selection_controller.refresh()
+        self.history.record("Edit text")
+        return True
+
+    def convert_text_to_outlines(self) -> int:
+        """Replace the selected text items with plain paths of the same
+        outline (no longer editable as text, but free for node editing
+        and anything else). Returns how many were converted."""
+        replacements = {}
+        for item in self.selected_shapes_bottom_to_top():
+            if isinstance(item, TextShapeItem):
+                plain = PathShapeItem(
+                    QPainterPath(item.path()),
+                    item.line_type,
+                    line_color=item.line_color,
+                    fill_color=item.fill_color,
+                    group_path=item.group_path,
+                )
+                plain.setPos(item.pos())
+                replacements[item] = plain
+        if not replacements:
+            return 0
+        selection = [replacements.get(item, item) for item in self.selected_shapes_bottom_to_top()]
+        order = [replacements.get(item, item) for item in self.shapes_bottom_to_top()]
+        self._reinsert(order, selection)
+        self.history.record("Convert to outlines")
+        return len(replacements)
 
     # -- copy / paste / duplicate -----------------------------------------
 
@@ -870,7 +942,8 @@ class CanvasView(QGraphicsView):
         changed."""
         changed = 0
         for item in self.selected_shapes_bottom_to_top():
-            if not isinstance(item, PathShapeItem):
+            # Text outlines are already smooth curves from the font.
+            if not isinstance(item, PathShapeItem) or isinstance(item, TextShapeItem):
                 continue
             smoothed = smooth_path(item.path(), tolerance_mm)
             if smoothed.isEmpty():

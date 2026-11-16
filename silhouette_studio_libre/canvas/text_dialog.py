@@ -1,30 +1,55 @@
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox, QFontComboBox, QFormLayout, QLineEdit
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFontComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QPlainTextEdit,
+)
+
+from silhouette_studio_libre.canvas.text_shape import TextStyle
 
 DEFAULT_TEXT_HEIGHT_MM = 20.0
 
 
 class TextInputDialog(QDialog):
-    """One-shot text entry: content, font family, height in mm. Accepting
-    it is the only way text enters the canvas -- there's no later editing,
-    since the result is immediately converted to a path (see text_shape.py).
-    """
+    """Text entry and editing: content (several lines allowed), font,
+    height in mm, bold/italic."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, text: str = "", style: TextStyle | None = None):
         super().__init__(parent)
-        self.setWindowTitle("Add text")
+        self.setWindowTitle("Edit text" if text else "Add text")
 
-        self.text_edit = QLineEdit()
+        self.text_edit = QPlainTextEdit()
+        self.text_edit.setPlainText(text)
+        self.text_edit.setTabChangesFocus(True)
+        self.text_edit.setFixedHeight(90)
         self.font_combo = QFontComboBox()
         self.height_spin = QDoubleSpinBox()
         self.height_spin.setRange(1.0, 1000.0)
         self.height_spin.setSuffix(" mm")
         self.height_spin.setValue(DEFAULT_TEXT_HEIGHT_MM)
+        self.bold_check = QCheckBox("Bold")
+        self.italic_check = QCheckBox("Italic")
+        if style is not None:
+            self.font_combo.setCurrentFont(QFont(style.family))
+            self.height_spin.setValue(style.height_mm)
+            self.bold_check.setChecked(style.bold)
+            self.italic_check.setChecked(style.italic)
+
+        style_row = QHBoxLayout()
+        style_row.addWidget(self.bold_check)
+        style_row.addWidget(self.italic_check)
+        style_row.addStretch()
 
         layout = QFormLayout(self)
         layout.addRow("Text", self.text_edit)
         layout.addRow("Font", self.font_combo)
         layout.addRow("Height", self.height_spin)
+        layout.addRow("", style_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -32,18 +57,26 @@ class TextInputDialog(QDialog):
         layout.addRow(buttons)
 
         self.text_edit.setFocus()
+        self.text_edit.selectAll()
 
     def text_value(self) -> str:
-        return self.text_edit.text()
+        return self.text_edit.toPlainText()
+
+    def style_value(self) -> TextStyle:
+        return TextStyle(
+            self.font_combo.currentFont().family(),
+            self.height_spin.value(),
+            self.bold_check.isChecked(),
+            self.italic_check.isChecked(),
+        )
 
     def font_value(self) -> QFont:
-        font = self.font_combo.currentFont()
-        font.setPointSizeF(self.height_spin.value())
-        return font
+        return self.style_value().font()
 
     @staticmethod
-    def get_text_and_font(parent=None) -> tuple[str, QFont] | None:
-        dialog = TextInputDialog(parent)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.text_value():
-            return dialog.text_value(), dialog.font_value()
+    def get_text_and_style(parent=None, text: str = "", style: TextStyle | None = None):
+        """(text, TextStyle), or None if cancelled or left empty."""
+        dialog = TextInputDialog(parent, text, style)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.text_value().strip():
+            return dialog.text_value(), dialog.style_value()
         return None

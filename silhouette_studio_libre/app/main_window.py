@@ -41,7 +41,7 @@ from silhouette_studio_libre.canvas.mat import (
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.shape_geometry import MAX_POINTS, MAX_SIDES, MIN_POINTS, MIN_SIDES
-from silhouette_studio_libre.canvas.shapes import RectShapeItem
+from silhouette_studio_libre.canvas.shapes import RectShapeItem, TextShapeItem
 from silhouette_studio_libre.canvas.snapping import GRID_SPACINGS_MM
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
 from silhouette_studio_libre.canvas.transforms import Alignment, group_scene_rect
@@ -152,6 +152,8 @@ class MainWindow(QMainWindow):
             Tool.LINE: "Drag to draw a line. Shift: 15° steps.",
             Tool.RECT: "Drag to draw a rectangle. Shift: square. Corner radius in the bar above.",
             Tool.ELLIPSE: "Drag to draw an ellipse. Shift: circle.",
+            Tool.TEXT: "Click to place text, or click existing text to edit it. "
+            "Text stays editable (double-click it) until converted to outlines.",
             Tool.POLYGON: "Drag to draw a polygon filling the box. Shift: regular. Number of sides in the bar above.",
             Tool.STAR: "Drag to draw a star filling the box. Shift: regular. Points and inner radius in the bar above.",
         }
@@ -573,6 +575,19 @@ class MainWindow(QMainWindow):
             menu.addAction(action)
 
         menu.addSeparator()
+        self.edit_text_action = QAction("Edit Text...", self)
+        self.edit_text_action.setStatusTip("Change the selected text (or double-click it)")
+        self.edit_text_action.triggered.connect(self._on_edit_text)
+        menu.addAction(self.edit_text_action)
+        self.convert_text_action = QAction("Convert Text to Outlines", self)
+        self.convert_text_action.setShortcut(QKeySequence("Ctrl+Shift+O"))
+        self.convert_text_action.setStatusTip("Turn the selected text into plain paths (no longer editable as text)")
+        self.convert_text_action.triggered.connect(self.view.convert_text_to_outlines)
+        menu.addAction(self.convert_text_action)
+        self.scene.selectionChanged.connect(self._update_text_actions)
+        self._update_text_actions()
+
+        menu.addSeparator()
         for label, shortcut, slot in (
             ("Flip Horizontal", QKeySequence("H"), lambda: self.view.flip_selection(horizontal=True)),
             ("Flip Vertical", QKeySequence("V"), lambda: self.view.flip_selection(horizontal=False)),
@@ -664,6 +679,21 @@ class MainWindow(QMainWindow):
         self._sync_transform_panel()
 
     # -- menu + toolbar: combining shapes ---------------------------------
+
+    def _selected_text_items(self) -> list:
+        return [item for item in self.view.selected_shapes_bottom_to_top() if isinstance(item, TextShapeItem)]
+
+    def _update_text_actions(self) -> None:
+        if not isValid(self.scene):  # the scene is being torn down
+            return
+        texts = self._selected_text_items()
+        self.edit_text_action.setEnabled(len(texts) == 1)
+        self.convert_text_action.setEnabled(bool(texts))
+
+    def _on_edit_text(self) -> None:
+        texts = self._selected_text_items()
+        if len(texts) == 1:
+            self.view.edit_text_item(texts[0])
 
     def _build_view_menu(self) -> None:
         menu = self.menuBar().addMenu("View")

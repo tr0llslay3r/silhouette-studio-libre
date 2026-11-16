@@ -13,10 +13,10 @@ on empty canvas, a line-type change with nothing selected) pushes nothing.
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QPainterPath, QUndoCommand, QUndoStack
+from PySide6.QtGui import QColor, QPainterPath, QTransform, QUndoCommand, QUndoStack
 
 from silhouette_studio_libre.canvas.line_type import LineType
-from silhouette_studio_libre.canvas.shapes import EllipseShapeItem, PathShapeItem, RectShapeItem
+from silhouette_studio_libre.canvas.shapes import EllipseShapeItem, PathShapeItem, RectShapeItem, TextShapeItem
 
 
 @dataclass(frozen=True)
@@ -30,11 +30,17 @@ class _ShapeState:
     fill_rgba: int = field(compare=False)
     group_path: tuple = field(compare=False)
     corner_radius: float = field(default=0.0, compare=False)
+    # For text: (text, TextStyle, QTransform) to keep it editable.
+    text: tuple | None = field(default=None, compare=False)
 
 
 def _path_key(path: QPainterPath) -> tuple:
     elements = (path.elementAt(i) for i in range(path.elementCount()))
     return (path.fillRule().value, tuple((el.type.value, el.x, el.y) for el in elements))
+
+
+def _transform_key(transform: QTransform) -> tuple:
+    return (transform.m11(), transform.m12(), transform.m21(), transform.m22(), transform.dx(), transform.dy())
 
 
 def capture(scene) -> tuple:
@@ -48,15 +54,18 @@ def capture(scene) -> tuple:
             if isinstance(item, RectShapeItem):
                 geometry_key += (item.corner_radius,)
         else:
-            kind = "path"
+            kind = "text" if isinstance(item, TextShapeItem) else "path"
             geometry = QPainterPath(item.path())
             geometry_key = _path_key(geometry)
+            if kind == "text":
+                geometry_key += (item.text, item.style, _transform_key(item.text_transform))
         pos = (item.pos().x(), item.pos().y())
         line_rgba, fill_rgba = item.line_color.rgba(), item.fill_color.rgba()
         key = (kind, geometry_key, pos, item.line_type.value, line_rgba, fill_rgba, item.group_path)
         radius = item.corner_radius if isinstance(item, RectShapeItem) else 0.0
+        text = (item.text, item.style, QTransform(item.text_transform)) if kind == "text" else None
         states.append(
-            _ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba, item.group_path, radius)
+            _ShapeState(key, kind, geometry, pos, item.line_type, line_rgba, fill_rgba, item.group_path, radius, text)
         )
     return tuple(states)
 
@@ -65,14 +74,19 @@ def restore(scene, snapshot: tuple) -> None:
     scene.clear_shapes()
     item_classes = {"rect": RectShapeItem, "ellipse": EllipseShapeItem, "path": PathShapeItem}
     for state in snapshot:
-        geometry = QRectF(state.geometry) if state.kind != "path" else QPainterPath(state.geometry)
-        item = item_classes[state.kind](
-            geometry,
-            state.line_type,
-            line_color=QColor.fromRgba(state.line_rgba),
-            fill_color=QColor.fromRgba(state.fill_rgba),
-            group_path=state.group_path,
-        )
+        attributes = {
+            "line_color": QColor.fromRgba(state.line_rgba),
+            "fill_color": QColor.fromRgba(state.fill_rgba),
+            "group_path": state.group_path,
+        }
+        if state.kind == "text":
+            text, style, text_transform = state.text
+            item = TextShapeItem(
+                text, style, text_transform, state.line_type, path=QPainterPath(state.geometry), **attributes
+            )
+        else:
+            geometry = QRectF(state.geometry) if state.kind in ("rect", "ellipse") else QPainterPath(state.geometry)
+            item = item_classes[state.kind](geometry, state.line_type, **attributes)
         if state.kind == "rect":
             item.corner_radius = state.corner_radius
         item.setPos(*state.pos)

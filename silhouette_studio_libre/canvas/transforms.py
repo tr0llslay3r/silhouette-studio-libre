@@ -16,6 +16,7 @@ from PySide6.QtGui import QTransform
 from silhouette_studio_libre.canvas.shapes import (
     EllipseShapeItem,
     PathShapeItem,
+    TextShapeItem,
     RectShapeItem,
     item_geometry_path,
     scene_geometry_rect,
@@ -74,7 +75,17 @@ def transform_items(items, transform: QTransform) -> list[tuple]:
             set_item_scene_rect(item, transform.mapRect(scene_geometry_rect(item)))
             continue
         path = transform.map(item_geometry_path(item))
-        if isinstance(item, PathShapeItem):
+        if isinstance(item, TextShapeItem):
+            # Shapes carry no transform beyond pos(): local = scene - pos.
+            # Remembered by the text, so editing it keeps the flip/rotation.
+            offset = item.pos()
+            local = (
+                QTransform.fromTranslate(offset.x(), offset.y())
+                * transform
+                * QTransform.fromTranslate(-offset.x(), -offset.y())
+            )
+            item.apply_local_transform(local)
+        elif isinstance(item, PathShapeItem):
             item.setPath(item.mapFromScene(path))
         else:
             replacement = PathShapeItem(

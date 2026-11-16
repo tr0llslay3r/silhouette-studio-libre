@@ -6,21 +6,38 @@ picked to view it.
 """
 
 from pathlib import Path as FilePath
+from xml.sax.saxutils import escape
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath
+from PySide6.QtGui import QColor, QPainterPath, QTransform
 from svgelements import SVG, Arc, Close, CubicBezier, Line, Move, Path as SvgElementsPath, QuadraticBezier
 
 from silhouette_studio_libre.canvas.line_type import LineType, SSL_LINE_TYPE_ATTR
 from silhouette_studio_libre.canvas.mat import describe_media
 from silhouette_studio_libre.canvas.scene import CanvasScene
-from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR, item_geometry_path
+from silhouette_studio_libre.canvas.shapes import (
+    DEFAULT_FILL_COLOR,
+    DEFAULT_LINE_COLOR,
+    TextShapeItem,
+    item_geometry_path,
+)
+from silhouette_studio_libre.canvas.text_shape import TextStyle
 
 SSL_MATERIAL_COLOR_ATTR = "data-ssl-material-color"
 # Space-separated group ids, outermost first (see ShapeMixin.group_path).
 # Kept as a flat attribute rather than nested <g> elements so loading
 # doesn't depend on how svgelements flattens groups.
 SSL_GROUPS_ATTR = "data-ssl-groups"
+
+# Editable text: the text itself, its style, and the transform from the
+# plain outline to the saved (scene-coordinate) path. The path is still
+# saved as the outline, so other programs -- and this one, if the font is
+# missing -- show exactly what will be cut.
+SSL_TEXT_ATTR = "data-ssl-text"
+SSL_FONT_ATTR = "data-ssl-font"
+SSL_TEXT_HEIGHT_ATTR = "data-ssl-text-height"
+SSL_TEXT_STYLE_ATTR = "data-ssl-text-style"  # "bold", "italic", "bold italic" or ""
+SSL_TEXT_TRANSFORM_ATTR = "data-ssl-text-transform"  # "m11 m12 m21 m22 dx dy"
 
 # Holes (a letter "o", a circle subtracted from a square) only survive a
 # round-trip if the fill rule does. SVG's own default is nonzero, so that's
@@ -108,6 +125,45 @@ def _qpainterpath_to_svg_d(path: QPainterPath) -> str:
     return " ".join(parts)
 
 
+def _text_attrs(item: TextShapeItem) -> str:
+    """The data-ssl-text* attributes for a text item; its transform is
+    saved in scene coordinates, like the path."""
+    scene_transform = item.text_transform * QTransform.fromTranslate(item.pos().x(), item.pos().y())
+    numbers = (
+        scene_transform.m11(),
+        scene_transform.m12(),
+        scene_transform.m21(),
+        scene_transform.m22(),
+        scene_transform.dx(),
+        scene_transform.dy(),
+    )
+    style_words = " ".join(word for word, on in (("bold", item.style.bold), ("italic", item.style.italic)) if on)
+    entities = {'"': "&quot;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;"}
+    return (
+        f' {SSL_TEXT_ATTR}="{escape(item.text, entities)}"'
+        f' {SSL_FONT_ATTR}="{escape(item.style.family, entities)}"'
+        f' {SSL_TEXT_HEIGHT_ATTR}="{item.style.height_mm!r}"'
+        f' {SSL_TEXT_STYLE_ATTR}="{style_words}"'
+        f' {SSL_TEXT_TRANSFORM_ATTR}="{" ".join(repr(n) for n in numbers)}"'
+    )
+
+
+def _text_item_from_attrs(raw_attrs: dict, path: QPainterPath, line_type, attributes: dict):
+    text = raw_attrs.get(SSL_TEXT_ATTR)
+    if text is None:
+        return None
+    try:
+        height = float(raw_attrs.get(SSL_TEXT_HEIGHT_ATTR, ""))
+        numbers = [float(n) for n in raw_attrs.get(SSL_TEXT_TRANSFORM_ATTR, "").split()]
+    except ValueError:
+        return None
+    if len(numbers) != 6 or height <= 0:
+        return None
+    style_words = (raw_attrs.get(SSL_TEXT_STYLE_ATTR) or "").split()
+    style = TextStyle(raw_attrs.get(SSL_FONT_ATTR) or "", height, "bold" in style_words, "italic" in style_words)
+    return TextShapeItem(text, style, QTransform(*numbers), line_type, path=path, **attributes)
+
+
 def load_svg(file_path: str, scene: CanvasScene) -> None:
     """Parse an SVG file and populate scene with shape items.
 
@@ -143,7 +199,12 @@ def load_svg(file_path: str, scene: CanvasScene) -> None:
         line_color = _parse_svg_color(raw_attrs.get("stroke"), raw_attrs.get("stroke-opacity"), DEFAULT_LINE_COLOR)
         fill_color = _parse_svg_color(raw_attrs.get("fill"), raw_attrs.get("fill-opacity"), DEFAULT_FILL_COLOR)
         group_path = tuple((raw_attrs.get(SSL_GROUPS_ATTR) or "").split())
-        scene.add_path(qpath, line_type, line_color=line_color, fill_color=fill_color, group_path=group_path)
+        attributes = {"line_color": line_color, "fill_color": fill_color, "group_path": group_path}
+        text_item = _text_item_from_attrs(raw_attrs, qpath, line_type, attributes)
+        if text_item is not None:
+            scene.addItem(text_item)
+        else:
+            scene.add_path(qpath, line_type, **attributes)
 
 
 def save_svg(file_path: str, scene: CanvasScene) -> None:
@@ -173,9 +234,10 @@ def save_svg(file_path: str, scene: CanvasScene) -> None:
         fill_attrs = _color_to_svg_attrs("fill", item.fill_color)
         stroke_attrs = _color_to_svg_attrs("stroke", item.line_color)
         group_attr = f' {SSL_GROUPS_ATTR}="{" ".join(item.group_path)}"' if item.group_path else ""
+        text_attrs = _text_attrs(item) if isinstance(item, TextShapeItem) else ""
         lines.append(
             f'  <path d="{d}" fill-rule="{fill_rule}" {fill_attrs} {stroke_attrs} '
-            f'{SSL_LINE_TYPE_ATTR}="{item.line_type.value}"{group_attr} />'
+            f'{SSL_LINE_TYPE_ATTR}="{item.line_type.value}"{group_attr}{text_attrs} />'
         )
     lines.append("</svg>")
     FilePath(file_path).write_text("\n".join(lines), encoding="utf-8")
