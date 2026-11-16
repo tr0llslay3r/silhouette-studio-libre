@@ -28,6 +28,89 @@
     </message>
 </context>
 <context>
+    <name>CutPreviewDialog</name>
+    <message>
+        <source>Cut preview</source>
+        <translation>Schneidevorschau</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Abspielen</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Von vorn</translation>
+    </message>
+    <message>
+        <source>Playback speed, relative to the estimated real cutting time</source>
+        <translation>Abspielgeschwindigkeit, bezogen auf die geschätzte echte Schneidezeit</translation>
+    </message>
+    <message>
+        <source>Show order and direction</source>
+        <translation>Reihenfolge und Richtung anzeigen</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Material</translation>
+    </message>
+    <message>
+        <source>Travel (blade up)</source>
+        <translation>Leerweg (Messer oben)</translation>
+    </message>
+    <message>
+        <source>Nothing to cut.</source>
+        <translation>Nichts zu schneiden.</translation>
+    </message>
+    <message>
+        <source>Shapes set to “No cut” are left out.</source>
+        <translation>Formen mit „Nicht schneiden“ werden ausgelassen.</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;1&lt;/b&gt; path</source>
+        <translation>&lt;b&gt;1&lt;/b&gt; Pfad</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;{count}&lt;/b&gt; paths</source>
+        <translation>&lt;b&gt;{count}&lt;/b&gt; Pfade</translation>
+    </message>
+    <message>
+        <source>{kind}: {length} cm</source>
+        <translation>{kind}: {length} cm</translation>
+    </message>
+    <message>
+        <source>Travel: {length} cm</source>
+        <translation>Leerweg: {length} cm</translation>
+    </message>
+    <message>
+        <source>, {passes} passes</source>
+        <translation>, {passes} Durchgänge</translation>
+    </message>
+    <message>
+        <source>at speed {speed}{passes}</source>
+        <translation>bei Tempo {speed}{passes}</translation>
+    </message>
+    <message>
+        <source>Estimated time: &lt;b&gt;about {duration}&lt;/b&gt;</source>
+        <translation>Geschätzte Dauer: &lt;b&gt;etwa {duration}&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>1 path extends beyond the mat/roll and can&apos;t be cut completely.</source>
+        <translation>1 Pfad ragt über die Matte/Rolle hinaus und kann nicht vollständig geschnitten werden.</translation>
+    </message>
+    <message>
+        <source>{count} paths extend beyond the mat/roll and can&apos;t be cut completely.</source>
+        <translation>{count} Pfade ragen über die Matte/Rolle hinaus und können nicht vollständig geschnitten werden.</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Path {current} of {count} · {elapsed} of about {total}</source>
+        <translation>Pfad {current} von {count} · {elapsed} von etwa {total}</translation>
+    </message>
+</context>
+<context>
     <name>ImportImageDialog</name>
     <message>
         <source>Import image</source>
@@ -546,6 +629,18 @@ gibt es nicht mehr; aus der Liste entfernt.</translation>
         <translation>Systemsprache</translation>
     </message>
     <message>
+        <source>Cut</source>
+        <translation>Schneiden</translation>
+    </message>
+    <message>
+        <source>Cut Preview...</source>
+        <translation>Schneidevorschau …</translation>
+    </message>
+    <message>
+        <source>Play back the cut: order, direction and travel of the blade, with an estimated time</source>
+        <translation>Den Schnitt abspielen: Reihenfolge, Richtung und Leerwege des Messers, mit geschätzter Dauer</translation>
+    </message>
+    <message>
         <source>The new language is used the next time Silhouette Studio Libre starts.</source>
         <translation>Die neue Sprache wird beim nächsten Start von Silhouette Studio Libre verwendet.</translation>
     </message>
@@ -631,12 +726,13 @@ gibt es nicht mehr; aus der Liste entfernt.</translation>
         <source>Import DXF: no cuttable geometry found in the file.</source>
         <translation>DXF importieren: Keine schneidbare Geometrie in der Datei gefunden.</translation>
     </message>
-    <message numerus="yes">
-        <source>Imported %n shape(s): {width} × {height} mm (units: {units})</source>
-        <translation>
-            <numerusform>%n Form importiert: {width} × {height} mm (Einheit: {units})</numerusform>
-            <numerusform>%n Formen importiert: {width} × {height} mm (Einheit: {units})</numerusform>
-        </translation>
+    <message>
+        <source>Imported 1 shape: {width} × {height} mm (units: {units})</source>
+        <translation>1 Form importiert: {width} × {height} mm (Einheit: {units})</translation>
+    </message>
+    <message>
+        <source>Imported {count} shapes: {width} × {height} mm (units: {units})</source>
+        <translation>{count} Formen importiert: {width} × {height} mm (Einheit: {units})</translation>
     </message>
     <message>
         <source>skipped {entities}</source>

@@ -19,17 +19,22 @@ dependency: no account, no online library, no telemetry.
 
 The design side is in place:
 
-- Drawing: rectangle, ellipse, freehand, Bézier pen, text (converted to outlines),
-  node editing of any shape
+- Drawing: rectangle (optionally rounded), ellipse, line, polygon, star, freehand
+  (smoothed into clean curves), Bézier pen, text (stays editable until converted to
+  outlines), node editing of any shape
 - Editing: move/resize (Shift keeps proportions), multi-selection, groups, flip,
   rotate, exact mm position/size, arrow-key nudging, align/distribute, stacking order,
   copy/paste/duplicate, undo/redo
-- Shape operations: weld, subtract, intersect, exclude, fragment, offset
+- Rulers, and snapping to other shapes, the mat/roll and a grid (Alt: don't snap)
+- Shape operations: weld, subtract, intersect, exclude, fragment, offset, smooth
 - Cut line types (cut/score/draw/no-cut), fill and line colors, mat or roll media with
   its own material color
+- Cut preview: plays back the job (draw, then score, then cut; inner shapes before the
+  ones around them; short travel) with an estimated time
 - Import: images with automatic contour tracing (PNG transparency is detected), DXF
   at exact 1:1 size
-- Projects are plain SVG files
+- Projects are plain SVG files; recent files, autosave and crash recovery
+- English and German interface (View > Language; follows the desktop by default)
 
 Not yet: actually sending a job to the Cameo (waiting for hardware access to test).
 
@@ -59,6 +64,12 @@ python3 -m venv --system-site-packages .venv   # reuses the system PySide6 (pacm
 .venv/bin/python -m silhouette_studio_libre     # run the app
 .venv/bin/python -m pytest tests/ -v            # run tests (headless via QT_QPA_PLATFORM=offscreen)
 ```
+
+Interface texts are English in the code (`self.tr(...)`). After adding or changing
+any, run `tools/update-translations.sh` (needs `qt6-tools`): it adds them to
+`translations/*.ts`, where they get translated (by hand or with Qt Linguist), and
+compiles the `.qm` files the app loads. The tests check that nothing is left
+untranslated.
 
 ## Device support
 

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from silhouette_studio_libre.app.color_button import ColorButton
+from silhouette_studio_libre.app.cut_preview_dialog import CutPreviewDialog
 from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
 from silhouette_studio_libre.app.i18n import LANGUAGES, SYSTEM, language_setting, set_language_setting
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
         self._build_object_menu()
         self._build_shapes_menu()
         self._build_view_menu()
+        self._build_cut_menu()
 
         # Syncs the scene rect to the media dock's initial selection (a
         # mat preset by default), which also matches the scene's own
@@ -875,6 +877,21 @@ class MainWindow(QMainWindow):
             language_menu.addAction(action)
             self.language_actions[code] = action
 
+    def _build_cut_menu(self) -> None:
+        menu = self.menuBar().addMenu(self.tr("Cut"))
+        self.cut_preview_action = QAction(self.tr("Cut Preview..."), self)
+        self.cut_preview_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        self.cut_preview_action.setStatusTip(
+            self.tr("Play back the cut: order, direction and travel of the blade, with an estimated time")
+        )
+        self.cut_preview_action.triggered.connect(self.show_cut_preview)
+        menu.addAction(self.cut_preview_action)
+
+    def show_cut_preview(self) -> None:
+        index = self.materials_list.currentRow()
+        dialog = CutPreviewDialog(self.scene, self.presets, index, self)
+        dialog.exec()
+
     def _choose_language(self, code: str) -> None:
         if code == language_setting():
             return
@@ -1019,8 +1036,12 @@ class MainWindow(QMainWindow):
         items, _, fits_on_mat = self.view.add_imported_paths(drawing.paths, "Import DXF", scale_to_fit=False)
         size = group_scene_rect(items)
         parts = [
-            self.tr("Imported %n shape(s): {width} × {height} mm (units: {units})", "", len(items)).format(
-                width=f"{size.width():.1f}", height=f"{size.height():.1f}", units=drawing.unit_name
+            (
+                self.tr("Imported 1 shape: {width} × {height} mm (units: {units})")
+                if len(items) == 1
+                else self.tr("Imported {count} shapes: {width} × {height} mm (units: {units})")
+            ).format(
+                count=len(items), width=f"{size.width():.1f}", height=f"{size.height():.1f}", units=drawing.unit_name
             )
         ]
         if drawing.skipped:
