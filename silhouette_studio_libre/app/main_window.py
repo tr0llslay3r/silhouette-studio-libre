@@ -1,4 +1,5 @@
 import os
+import time
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QImage, QKeySequence, QTransform
@@ -26,6 +27,7 @@ from silhouette_studio_libre.app.color_button import ColorButton
 from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
 from silhouette_studio_libre.app.rulers import RulerFrame
+from silhouette_studio_libre.app.user_data import RecentFiles, RecoveryEntry, RecoveryFile, find_orphaned_recoveries
 from silhouette_studio_libre.app.smooth_dialog import SmoothDialog
 from silhouette_studio_libre.canvas.dxf_io import DxfReadError, read_dxf
 from silhouette_studio_libre.canvas.tracing import TraceOptions, image_size_mm, trace_image
@@ -50,6 +52,10 @@ from silhouette_studio_libre.materials.presets import load_presets
 from silhouette_studio_libre.project.io import PROJECT_EXTENSION, open_project, save_project
 
 
+# How often unsaved work is copied for crash recovery.
+AUTOSAVE_INTERVAL_MS = 60_000
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -57,6 +63,11 @@ class MainWindow(QMainWindow):
         self.resize(1100, 750)
 
         self.current_file_path: str | None = None
+        self.recent_files = RecentFiles()
+        self.recovery_file = RecoveryFile()
+        # Restored-from-autosave work counts as unsaved until saved, even
+        # though nothing has been edited since restoring it.
+        self._restored_unsaved = False
 
         self.scene = CanvasScene()
         self.view = CanvasView(self.scene)
@@ -83,6 +94,11 @@ class MainWindow(QMainWindow):
         # Deferred to after the window is actually shown/sized, since
         # fitInView needs the viewport's final size to compute the zoom.
         QTimer.singleShot(0, self.view.fit_mat)
+
+        self.autosave_timer = QTimer(self)
+        self.autosave_timer.setInterval(AUTOSAVE_INTERVAL_MS)
+        self.autosave_timer.timeout.connect(self.autosave)
+        self.autosave_timer.start()
 
     # -- toolbar: drawing tools + line-type picker -------------------------
 
@@ -430,6 +446,8 @@ class MainWindow(QMainWindow):
 
         add("New", QKeySequence.StandardKey.New, self._on_new)
         add("Open...", QKeySequence.StandardKey.Open, self._on_open)
+        self.recent_menu = menu.addMenu("Open Recent")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         add("Import (Image / DXF)...", QKeySequence("Ctrl+I"), self._on_import)
         add("Save", QKeySequence.StandardKey.Save, self._save)
         add("Save As...", QKeySequence("Ctrl+Shift+S"), self._save_as)
@@ -448,12 +466,108 @@ class MainWindow(QMainWindow):
         return (self.scene.mat.size_mm(), self.scene.mat.material_color().rgba())
 
     def is_modified(self) -> bool:
-        return not self.view.history.stack.isClean() or self._page_state() != self._saved_page_state
+        return (
+            self._restored_unsaved
+            or not self.view.history.stack.isClean()
+            or self._page_state() != self._saved_page_state
+        )
 
     def _mark_saved(self) -> None:
+        """The project now matches its file (or is a fresh, empty one), so
+        there's nothing to recover any more."""
         self.view.history.stack.setClean()
         self._saved_page_state = self._page_state()
+        self._restored_unsaved = False
+        self.recovery_file.discard()
         self._update_window_title()
+
+    # -- autosave / crash recovery --------------------------------------------
+
+    def autosave(self) -> bool:
+        """Copy unsaved work to this window's recovery file (and drop the
+        copy once there's nothing unsaved). Returns whether it wrote."""
+        if not self.is_modified():
+            self.recovery_file.discard()
+            return False
+        try:
+            self.recovery_file.write(lambda path: save_project(str(path), self.scene), self.current_file_path)
+        except OSError as error:
+            self.statusBar().showMessage(f"Autosave failed: {error}", 8000)
+            return False
+        return True
+
+    def offer_recovery(self) -> bool:
+        """At startup: offer to restore work left behind by a session that
+        crashed, newest first. Returns whether something was restored."""
+        for entry in find_orphaned_recoveries(self.recovery_file.directory):
+            answer = self._ask_restore(entry)
+            if answer == QMessageBox.StandardButton.Yes:
+                if self.restore_recovery(entry):
+                    return True
+            elif answer == QMessageBox.StandardButton.No:
+                entry.discard()
+            # Cancel ("Later"): keep it for the next start.
+        return False
+
+    def _ask_restore(self, entry: RecoveryEntry) -> QMessageBox.StandardButton:
+        name = os.path.basename(entry.original_path) if entry.original_path else "an untitled project"
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry.saved_at))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Restore unsaved work?")
+        box.setText(f"Silhouette Studio Libre was not closed properly.\nRestore the unsaved changes to {name} from {when}?")
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel
+        )
+        box.button(QMessageBox.StandardButton.Yes).setText("Restore")
+        box.button(QMessageBox.StandardButton.No).setText("Discard")
+        box.button(QMessageBox.StandardButton.Cancel).setText("Later")
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        return QMessageBox.StandardButton(box.exec())
+
+    def restore_recovery(self, entry: RecoveryEntry) -> bool:
+        try:
+            open_project(str(entry.project_path), self.scene)
+        except (OSError, ValueError, SyntaxError) as error:
+            QMessageBox.warning(self, "Restore", f"Could not restore the autosaved work:\n{error}")
+            return False
+        self.current_file_path = entry.original_path
+        self._sync_media_controls_from_scene()
+        self.view.history.reset()
+        self._mark_saved()
+        self._restored_unsaved = True
+        entry.discard()
+        self.autosave()  # it's this session's unsaved work now
+        self._update_window_title()
+        self.statusBar().showMessage("Restored unsaved work. Save it to keep it.", 10000)
+        return True
+
+    # -- recent files ---------------------------------------------------------
+
+    def _fill_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        entries = self.recent_files.entries()
+        if not entries:
+            placeholder = self.recent_menu.addAction("No recent files")
+            placeholder.setEnabled(False)
+            return
+        for number, path in enumerate(entries, start=1):
+            # "&" is Qt's mnemonic marker: doubled in names to show as itself.
+            name, folder = (part.replace("&", "&&") for part in (os.path.basename(path), os.path.dirname(path)))
+            action = self.recent_menu.addAction(f"&{number % 10}  {name}  —  {folder}")
+            action.setToolTip(path)
+            action.triggered.connect(lambda _=False, path=path: self.open_recent(path))
+        self.recent_menu.addSeparator()
+        self.recent_menu.addAction("Clear List", self.recent_files.clear)
+
+    def open_recent(self, path: str) -> bool:
+        if not os.path.exists(path):
+            QMessageBox.warning(self, "Open Recent", f"{path}\nno longer exists; removed from the list.")
+            self.recent_files.remove(path)
+            return False
+        if not self._confirm_discard_changes():
+            return False
+        return self.open_project_file(path)
 
     def _update_window_title(self) -> None:
         if not hasattr(self, "_saved_page_state"):
@@ -482,6 +596,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         if self._confirm_discard_changes():
+            # Closed on purpose: whatever wasn't saved was let go.
+            self.autosave_timer.stop()
+            self.recovery_file.discard()
             event.accept()
         else:
             event.ignore()
@@ -902,6 +1019,7 @@ class MainWindow(QMainWindow):
         self._sync_media_controls_from_scene()
         self.view.history.reset()
         self._mark_saved()
+        self.recent_files.add(path)
         return True
 
     def open_from_command_line(self, path: str) -> None:
@@ -934,4 +1052,5 @@ class MainWindow(QMainWindow):
             return False
         self.current_file_path = path
         self._mark_saved()
+        self.recent_files.add(path)
         return True

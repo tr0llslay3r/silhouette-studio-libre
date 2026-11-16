@@ -19,8 +19,15 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
+    restored = window.offer_recovery()
     if len(sys.argv) > 1:
-        window.open_from_command_line(sys.argv[1])
+        if restored:
+            # Restored work is unsaved; a second window keeps both safe.
+            other = MainWindow()
+            other.show()
+            other.open_from_command_line(sys.argv[1])
+        else:
+            window.open_from_command_line(sys.argv[1])
     return app.exec()
 
 
