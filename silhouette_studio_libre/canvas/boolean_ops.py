@@ -10,7 +10,7 @@ skia-pathops keeps curves and would be the drop-in replacement here.
 from dataclasses import dataclass
 from enum import Enum
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QPointF, Qt
 from PySide6.QtGui import QPainterPath, QPainterPathStroker, QPolygonF
 
 # Fragments thinner than this are float noise from the curve flattening
@@ -25,12 +25,17 @@ class BooleanOp(Enum):
     EXCLUDE = "exclude"
 
 
+# English (also the undo labels); show them through boolean_op_label().
 BOOLEAN_OP_LABELS = {
-    BooleanOp.WELD: "Weld",
-    BooleanOp.SUBTRACT: "Subtract",
-    BooleanOp.INTERSECT: "Intersect",
-    BooleanOp.EXCLUDE: "Exclude",
+    BooleanOp.WELD: QT_TRANSLATE_NOOP("BooleanOp", "Weld"),
+    BooleanOp.SUBTRACT: QT_TRANSLATE_NOOP("BooleanOp", "Subtract"),
+    BooleanOp.INTERSECT: QT_TRANSLATE_NOOP("BooleanOp", "Intersect"),
+    BooleanOp.EXCLUDE: QT_TRANSLATE_NOOP("BooleanOp", "Exclude"),
 }
+
+
+def boolean_op_label(op: BooleanOp) -> str:
+    return QCoreApplication.translate("BooleanOp", BOOLEAN_OP_LABELS[op])
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ DEFAULT_SMOOTH_TOLERANCE_MM = 0.3
 class SmoothDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Smooth")
+        self.setWindowTitle(self.tr("Smooth"))
 
         self.tolerance_spin = QDoubleSpinBox()
         self.tolerance_spin.setRange(0.01, 10.0)
@@ -16,10 +16,10 @@ class SmoothDialog(QDialog):
         self.tolerance_spin.setValue(DEFAULT_SMOOTH_TOLERANCE_MM)
 
         layout = QFormLayout(self)
-        hint = QLabel("How far the smooth curve may stray from the current outline.\nLarger = smoother, fewer nodes.")
+        hint = QLabel(self.tr("How far the smooth curve may stray from the current outline.\nLarger = smoother, fewer nodes."))
         hint.setWordWrap(True)
         layout.addRow(hint)
-        layout.addRow("Tolerance", self.tolerance_spin)
+        layout.addRow(self.tr("Tolerance"), self.tolerance_spin)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)

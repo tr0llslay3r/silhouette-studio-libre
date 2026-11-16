@@ -12,7 +12,7 @@ on empty canvas, a line-type change with nothing selected) pushes nothing.
 
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QRectF
 from PySide6.QtGui import QColor, QPainterPath, QTransform, QUndoCommand, QUndoStack
 
 from silhouette_studio_libre.canvas.line_type import LineType
@@ -93,6 +93,44 @@ def restore(scene, snapshot: tuple) -> None:
         scene.addItem(item)
 
 
+# Every undo label, so lupdate finds them for translation (they're passed
+# around as plain strings and translated in UndoHistory.record).
+UNDO_LABELS = [
+    QT_TRANSLATE_NOOP("Undo", "Add shape"),
+    QT_TRANSLATE_NOOP("Undo", "Add text"),
+    QT_TRANSLATE_NOOP("Undo", "Align"),
+    QT_TRANSLATE_NOOP("Undo", "Arrange"),
+    QT_TRANSLATE_NOOP("Undo", "Change fill color"),
+    QT_TRANSLATE_NOOP("Undo", "Change line color"),
+    QT_TRANSLATE_NOOP("Undo", "Change line type"),
+    QT_TRANSLATE_NOOP("Undo", "Convert to outlines"),
+    QT_TRANSLATE_NOOP("Undo", "Corner radius"),
+    QT_TRANSLATE_NOOP("Undo", "Delete"),
+    QT_TRANSLATE_NOOP("Undo", "Distribute"),
+    QT_TRANSLATE_NOOP("Undo", "Draw path"),
+    QT_TRANSLATE_NOOP("Undo", "Duplicate"),
+    QT_TRANSLATE_NOOP("Undo", "Edit nodes"),
+    QT_TRANSLATE_NOOP("Undo", "Edit text"),
+    QT_TRANSLATE_NOOP("Undo", "Fragment"),
+    QT_TRANSLATE_NOOP("Undo", "Group"),
+    QT_TRANSLATE_NOOP("Undo", "Move/resize"),
+    QT_TRANSLATE_NOOP("Undo", "Offset"),
+    QT_TRANSLATE_NOOP("Undo", "Paste"),
+    QT_TRANSLATE_NOOP("Undo", "Smooth"),
+    QT_TRANSLATE_NOOP("Undo", "Transform"),
+    QT_TRANSLATE_NOOP("Undo", "Ungroup"),
+    QT_TRANSLATE_NOOP("Undo", "Flip"),
+    QT_TRANSLATE_NOOP("Undo", "Rotate"),
+    QT_TRANSLATE_NOOP("Undo", "Move"),
+    QT_TRANSLATE_NOOP("Undo", "Nudge"),
+    QT_TRANSLATE_NOOP("Undo", "Import DXF"),
+    QT_TRANSLATE_NOOP("Undo", "Import image"),
+    QT_TRANSLATE_NOOP("Undo", "Weld"),
+    QT_TRANSLATE_NOOP("Undo", "Subtract"),
+    QT_TRANSLATE_NOOP("Undo", "Intersect"),
+    QT_TRANSLATE_NOOP("Undo", "Exclude"),
+]
+
 _MERGEABLE_ID = 1
 
 
@@ -136,10 +174,12 @@ class UndoHistory:
 
     def record(self, label: str, merge: bool = False) -> None:
         """merge=True folds consecutive steps with the same label into one
-        undo step -- e.g. holding an arrow key to nudge."""
+        undo step -- e.g. holding an arrow key to nudge. label is English;
+        it's translated here (see UNDO_LABELS) for the Edit menu."""
         current = capture(self.scene)
         if current == self._last:
             return
+        label = QCoreApplication.translate("Undo", label)
         self.stack.push(_SnapshotCommand(self, self._last, current, label, merge))
         self._last = current
 

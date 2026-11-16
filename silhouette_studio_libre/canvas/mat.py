@@ -10,7 +10,7 @@ centimetre, a bolder labelled line every 5cm.
 
 from enum import Enum
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QCoreApplication, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPen
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -50,8 +50,10 @@ def describe_media(width_mm: float, height_mm: float) -> str:
         if abs(preset_width - width_mm) < _SIZE_MATCH_TOLERANCE_MM and abs(preset_height - height_mm) < _SIZE_MATCH_TOLERANCE_MM:
             return name
     if width_mm <= ROLL_MAX_WIDTH_MM + _SIZE_MATCH_TOLERANCE_MM:
-        return f"Roll · {width_mm:.0f} × {height_mm:.0f} mm"
-    return f"Custom · {width_mm:.0f} × {height_mm:.0f} mm"
+        text = QCoreApplication.translate("Media", "Roll · {width} × {height} mm")
+    else:
+        text = QCoreApplication.translate("Media", "Custom · {width} × {height} mm")
+    return text.format(width=f"{width_mm:.0f}", height=f"{height_mm:.0f}")
 
 _MINOR_STEP_MM = 10.0  # 1cm
 _MAJOR_EVERY = 5  # every 5th minor line (5cm) is bold + labelled

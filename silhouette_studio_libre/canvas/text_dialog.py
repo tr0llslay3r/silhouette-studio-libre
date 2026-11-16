@@ -21,7 +21,7 @@ class TextInputDialog(QDialog):
 
     def __init__(self, parent=None, text: str = "", style: TextStyle | None = None):
         super().__init__(parent)
-        self.setWindowTitle("Edit text" if text else "Add text")
+        self.setWindowTitle(self.tr("Edit text") if text else self.tr("Add text"))
 
         self.text_edit = QPlainTextEdit()
         self.text_edit.setPlainText(text)
@@ -32,8 +32,8 @@ class TextInputDialog(QDialog):
         self.height_spin.setRange(1.0, 1000.0)
         self.height_spin.setSuffix(" mm")
         self.height_spin.setValue(DEFAULT_TEXT_HEIGHT_MM)
-        self.bold_check = QCheckBox("Bold")
-        self.italic_check = QCheckBox("Italic")
+        self.bold_check = QCheckBox(self.tr("Bold"))
+        self.italic_check = QCheckBox(self.tr("Italic"))
         if style is not None:
             self.font_combo.setCurrentFont(QFont(style.family))
             self.height_spin.setValue(style.height_mm)
@@ -46,9 +46,9 @@ class TextInputDialog(QDialog):
         style_row.addStretch()
 
         layout = QFormLayout(self)
-        layout.addRow("Text", self.text_edit)
-        layout.addRow("Font", self.font_combo)
-        layout.addRow("Height", self.height_spin)
+        layout.addRow(self.tr("Text"), self.text_edit)
+        layout.addRow(self.tr("Font"), self.font_combo)
+        layout.addRow(self.tr("Height"), self.height_spin)
         layout.addRow("", style_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

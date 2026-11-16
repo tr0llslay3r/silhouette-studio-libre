@@ -33,7 +33,7 @@ class ColorButton(QPushButton):
 
     def _pick_color(self) -> None:
         chosen = QColorDialog.getColor(
-            self._color, self, "Choose color", QColorDialog.ColorDialogOption.ShowAlphaChannel
+            self._color, self, self.tr("Choose color"), QColorDialog.ColorDialogOption.ShowAlphaChannel
         )
         if chosen.isValid():
             self.set_color(chosen)

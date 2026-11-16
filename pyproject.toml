@@ -26,4 +26,4 @@ silhouette-studio-libre = "silhouette_studio_libre.__main__:main"
 include = ["silhouette_studio_libre*"]
 
 [tool.setuptools.package-data]
-silhouette_studio_libre = ["resources/*"]
+silhouette_studio_libre = ["resources/*.svg", "resources/translations/*.qm"]

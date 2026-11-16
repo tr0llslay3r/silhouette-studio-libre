@@ -30,7 +30,7 @@ class ImportImageDialog(QDialog):
 
     def __init__(self, image: QImage, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Import image")
+        self.setWindowTitle(self.tr("Import image"))
         self.image = image
         self.transparent = has_transparency(image)
         self._preview_source = image.scaled(
@@ -41,9 +41,9 @@ class ImportImageDialog(QDialog):
         ) if max(image.width(), image.height()) > _PREVIEW_SIDE_PX else image
 
         self.mode_label = QLabel(
-            "Transparency detected: tracing the outline of the visible part."
+            self.tr("Transparency detected: tracing the outline of the visible part.")
             if self.transparent
-            else "No transparency: tracing the dark areas. Adjust the threshold if needed."
+            else self.tr("No transparency: tracing the dark areas. Adjust the threshold if needed.")
         )
         self.mode_label.setWordWrap(True)
 
@@ -62,19 +62,19 @@ class ImportImageDialog(QDialog):
         threshold_layout.addWidget(self.threshold_slider)
         threshold_layout.addWidget(threshold_value)
 
-        self.invert_check = QCheckBox("Trace light areas instead")
-        self.outer_edge_check = QCheckBox("Outer edge only (no inner holes or details)")
+        self.invert_check = QCheckBox(self.tr("Trace light areas instead"))
+        self.outer_edge_check = QCheckBox(self.tr("Outer edge only (no inner holes or details)"))
         self.speck_spin = QSpinBox()
         self.speck_spin.setRange(0, 10000)
         self.speck_spin.setValue(TraceOptions.speck_area_px)
         self.speck_spin.setSuffix(" px")
 
         form = QFormLayout()
-        form.addRow("Opacity threshold" if self.transparent else "Brightness threshold", threshold_row)
+        form.addRow(self.tr("Opacity threshold") if self.transparent else self.tr("Brightness threshold"), threshold_row)
         if not self.transparent:
             form.addRow("", self.invert_check)
         form.addRow("", self.outer_edge_check)
-        form.addRow("Ignore specks below", self.speck_spin)
+        form.addRow(self.tr("Ignore specks below"), self.speck_spin)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.accept)
@@ -123,7 +123,7 @@ class ImportImageDialog(QDialog):
 
         ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         ok_button.setEnabled(not contour.isEmpty())
-        ok_button.setToolTip("" if not contour.isEmpty() else "Nothing to trace with these settings")
+        ok_button.setToolTip("" if not contour.isEmpty() else self.tr("Nothing to trace with these settings"))
 
     @staticmethod
     def get_options(image: QImage, parent=None) -> TraceOptions | None:
