@@ -75,8 +75,18 @@ class _ResizeHandle(QGraphicsRectItem):
         if not self._controller.targets or self._drag_start_group_rect is None:
             return
         rect = QRectF(self._drag_start_group_rect)
-        pos = event.scenePos()
         fx, fy = _ANCHORS[self.anchor]
+        pos = event.scenePos()
+        if self._controller.snap is not None:
+            # Only the axes this handle moves along (an edge handle moves
+            # one edge), and never onto the shapes being resized.
+            pos = self._controller.snap(
+                pos,
+                event.modifiers(),
+                exclude=self._controller.targets,
+                snap_x=fx != 0.5,
+                snap_y=fy != 0.5,
+            )
         if fx == 0.0:
             rect.setLeft(pos.x())
         elif fx == 1.0:
@@ -100,6 +110,8 @@ class _ResizeHandle(QGraphicsRectItem):
         event.accept()
 
     def mouseReleaseEvent(self, event):
+        if self._controller.snap_done is not None:
+            self._controller.snap_done()
         self._drag_start_group_rect = None
         self._drag_start_item_rects = {}
         event.accept()
@@ -113,6 +125,10 @@ class SelectionHandleController:
         self.scene = scene
         self.targets: list = []
         self._handles: dict[str, _ResizeHandle] = {}
+        # Set by the view: snap(point, modifiers, exclude, snap_x, snap_y)
+        # -> point, and snap_done() to hide the snap guides again.
+        self.snap = None
+        self.snap_done = None
         scene.selectionChanged.connect(self._on_selection_changed)
 
     def _on_selection_changed(self) -> None:

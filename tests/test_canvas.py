@@ -230,6 +230,7 @@ def test_unmodified_drag_on_corner_handle_ignores_aspect_ratio(qapp):
     scene = CanvasScene()
     view = CanvasView(scene)
     view.resize(400, 400)
+    view.snapper.settings.objects = False  # exact sizes; snapping has its own tests
 
     item = scene.add_rect(QRectF(10, 10, 100, 50), LineType.CUT)
     item.setSelected(True)
@@ -247,6 +248,7 @@ def test_multi_selection_resizes_as_a_group(qapp):
     scene = CanvasScene()
     view = CanvasView(scene)
     view.resize(400, 400)
+    view.snapper.settings.objects = False  # exact sizes; snapping has its own tests
 
     item_a = scene.add_rect(QRectF(0, 0, 50, 50), LineType.CUT)
     item_b = scene.add_rect(QRectF(100, 0, 50, 50), LineType.CUT)

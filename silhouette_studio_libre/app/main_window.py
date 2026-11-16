@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from silhouette_studio_libre.app.color_button import ColorButton
 from silhouette_studio_libre.app.import_image_dialog import ImportImageDialog
 from silhouette_studio_libre.app.offset_dialog import OffsetDialog
+from silhouette_studio_libre.app.rulers import RulerFrame
 from silhouette_studio_libre.app.smooth_dialog import SmoothDialog
 from silhouette_studio_libre.canvas.dxf_io import DxfReadError, read_dxf
 from silhouette_studio_libre.canvas.tracing import TraceOptions, image_size_mm, trace_image
@@ -38,6 +39,7 @@ from silhouette_studio_libre.canvas.mat import (
     MediaType,
 )
 from silhouette_studio_libre.canvas.scene import CanvasScene
+from silhouette_studio_libre.canvas.snapping import GRID_SPACINGS_MM
 from silhouette_studio_libre.canvas.shapes import DEFAULT_FILL_COLOR, DEFAULT_LINE_COLOR
 from silhouette_studio_libre.canvas.transforms import Alignment, group_scene_rect
 from silhouette_studio_libre.canvas.view import CanvasView, Tool
@@ -55,7 +57,8 @@ class MainWindow(QMainWindow):
 
         self.scene = CanvasScene()
         self.view = CanvasView(self.scene)
-        self.setCentralWidget(self.view)
+        self.ruler_frame = RulerFrame(self.view)
+        self.setCentralWidget(self.ruler_frame)
 
         self._build_tool_bar()
         self._build_transform_dock()
@@ -65,6 +68,7 @@ class MainWindow(QMainWindow):
         self._build_edit_menu()
         self._build_object_menu()
         self._build_shapes_menu()
+        self._build_view_menu()
 
         # Syncs the scene rect to the media dock's initial selection (a
         # mat preset by default), which also matches the scene's own
@@ -569,6 +573,35 @@ class MainWindow(QMainWindow):
         self._sync_transform_panel()
 
     # -- menu + toolbar: combining shapes ---------------------------------
+
+    def _build_view_menu(self) -> None:
+        menu = self.menuBar().addMenu("View")
+        settings = self.view.snapper.settings
+
+        self.show_rulers_action = QAction("Rulers", self, checkable=True, checked=True)
+        self.show_rulers_action.toggled.connect(self.ruler_frame.set_rulers_visible)
+        menu.addAction(self.show_rulers_action)
+
+        menu.addSeparator()
+        self.snap_objects_action = QAction("Snap to Objects && Media", self, checkable=True, checked=settings.objects)
+        self.snap_objects_action.setStatusTip("Line up with the edges and centres of other shapes and of the mat/roll (hold Alt to not snap)")
+        self.snap_objects_action.toggled.connect(lambda on: setattr(settings, "objects", on))
+        menu.addAction(self.snap_objects_action)
+
+        self.snap_grid_action = QAction("Snap to Grid", self, checkable=True, checked=settings.grid)
+        self.snap_grid_action.setStatusTip("Snap to a grid of the chosen spacing (hold Alt to not snap)")
+        self.snap_grid_action.toggled.connect(lambda on: setattr(settings, "grid", on))
+        menu.addAction(self.snap_grid_action)
+
+        spacing_menu = menu.addMenu("Grid Spacing")
+        spacing_group = QActionGroup(self)
+        self.grid_spacing_actions = {}
+        for spacing in GRID_SPACINGS_MM:
+            action = QAction(f"{spacing:g} mm", self, checkable=True, checked=spacing == settings.grid_mm)
+            action.triggered.connect(lambda _=False, value=spacing: setattr(settings, "grid_mm", value))
+            spacing_group.addAction(action)
+            spacing_menu.addAction(action)
+            self.grid_spacing_actions[spacing] = action
 
     def _build_shapes_menu(self) -> None:
         menu = self.menuBar().addMenu("Shapes")

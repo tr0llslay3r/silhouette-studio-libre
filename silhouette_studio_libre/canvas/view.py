@@ -20,6 +20,7 @@ from silhouette_studio_libre.canvas.line_type import LineType
 from silhouette_studio_libre.canvas.path_smoothing import smooth_path
 from silhouette_studio_libre.canvas.scene import CanvasScene
 from silhouette_studio_libre.canvas.selection_handles import SelectionHandleController
+from silhouette_studio_libre.canvas.snapping import SnapGuides, Snapper, threshold_mm
 from silhouette_studio_libre.canvas.shapes import (
     DEFAULT_FILL_COLOR,
     DEFAULT_LINE_COLOR,
@@ -89,17 +90,29 @@ class CanvasView(QGraphicsView):
     """
 
     toolChanged = Signal(object)
+    # Scrolled, zoomed or resized: anything drawn relative to the visible
+    # area (the rulers) needs a repaint.
+    viewChanged = Signal()
+    # Mouse position in scene mm, or None when it left the canvas.
+    cursorMoved = Signal(object)
 
     def __init__(self, scene: CanvasScene, parent=None):
         super().__init__(scene, parent)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # arrow-key nudging needs keyboard focus
+        # Hover moves: the pen tool's rubber-band preview and the rulers'
+        # mouse marker. The other tools ignore moves without a button.
+        self.viewport().setMouseTracking(True)
         self.tool = Tool.SELECT
         self.default_line_type = LineType.CUT
         self.default_line_color = DEFAULT_LINE_COLOR
         self.default_fill_color = DEFAULT_FILL_COLOR
         self.selection_controller = SelectionHandleController(scene)
+        self.snapper = Snapper(scene)
+        self.snap_guides = SnapGuides(scene)
+        self.selection_controller.snap = self.snap_scene_point
+        self.selection_controller.snap_done = self.snap_guides.clear
         self.history = UndoHistory(scene, self)
         self.node_tool = NodeEditTool(self)
         self._draw_start: QPointF | None = None
@@ -138,8 +151,6 @@ class CanvasView(QGraphicsView):
         self.setDragMode(
             QGraphicsView.DragMode.RubberBandDrag if tool is Tool.SELECT else QGraphicsView.DragMode.NoDrag
         )
-        # Hover moves only matter for the pen tool's rubber-band preview.
-        self.viewport().setMouseTracking(tool is Tool.BEZIER)
         self.toolChanged.emit(tool)
 
     # -- shape creation -------------------------------------------------
@@ -162,7 +173,7 @@ class CanvasView(QGraphicsView):
             return
 
         if self.tool is Tool.BEZIER:
-            self._bezier_press(event.position())
+            self._bezier_press(event.position(), event.modifiers())
             event.accept()
             return
 
@@ -172,11 +183,15 @@ class CanvasView(QGraphicsView):
             return
 
         if self.tool is Tool.TEXT:
-            self._prompt_for_text(self.mapToScene(event.position().toPoint()))
+            point = self.snap_scene_point(self.mapToScene(event.position().toPoint()), event.modifiers())
+            self.snap_guides.clear()
+            self._prompt_for_text(point)
             event.accept()
             return
 
         self._draw_start = self.mapToScene(event.position().toPoint())
+        if self.tool in (Tool.RECT, Tool.ELLIPSE):
+            self._draw_start = self.snap_scene_point(self._draw_start, event.modifiers())
         colors = self._default_color_kwargs()
         if self.tool is Tool.RECT:
             self._draw_item = self.scene().add_rect(
@@ -225,6 +240,7 @@ class CanvasView(QGraphicsView):
         return {"line_color": self.default_line_color, "fill_color": self.default_fill_color}
 
     def mouseMoveEvent(self, event):
+        self.cursorMoved.emit(self.mapToScene(event.position().toPoint()))
         if self._pan_last is not None:
             self._pan_to(event.position())
             event.accept()
@@ -232,16 +248,17 @@ class CanvasView(QGraphicsView):
 
         if self.tool is Tool.SELECT:
             super().mouseMoveEvent(self._as_selection_gesture(event))
+            self._snap_dragged_selection(event.modifiers())
             self.selection_controller.refresh()
             return
 
         if self.tool is Tool.BEZIER:
-            self._bezier_move(event.position())
+            self._bezier_move(event.position(), event.modifiers())
             event.accept()
             return
 
         if self.tool is Tool.NODE:
-            self.node_tool.move(event.position())
+            self.node_tool.move(event.position(), event.modifiers())
             event.accept()
             return
 
@@ -249,6 +266,7 @@ class CanvasView(QGraphicsView):
             return
         pos = self.mapToScene(event.position().toPoint())
         if self.tool in (Tool.RECT, Tool.ELLIPSE):
+            pos = self.snap_scene_point(pos, event.modifiers(), exclude=[self._draw_item])
             self._draw_item.setRect(QRectF(self._draw_start, pos).normalized())
         elif self.tool is Tool.PATH and self._freehand_path is not None:
             self._freehand_path.lineTo(pos)
@@ -264,6 +282,7 @@ class CanvasView(QGraphicsView):
             # Another button let go mid-pan: not the end of a draw gesture.
             event.accept()
             return
+        self.snap_guides.clear()
 
         if self.tool is Tool.SELECT:
             super().mouseReleaseEvent(self._as_selection_gesture(event))
@@ -328,18 +347,22 @@ class CanvasView(QGraphicsView):
             self._select_only([item])
             self.history.record("Draw path")
 
-    def _bezier_press(self, view_pos: QPointF) -> None:
+    def _bezier_press(self, view_pos: QPointF, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
         nodes = self._bezier_nodes
         if len(nodes) >= 2 and self._is_near_on_screen(view_pos, nodes[0].anchor):
             self.finish_bezier(closed=True)
             return
-        nodes.append(BezierNode(self.mapToScene(view_pos.toPoint())))
+        nodes.append(BezierNode(self.snap_scene_point(self.mapToScene(view_pos.toPoint()), modifiers)))
         self._bezier_press_pos = view_pos
         self._bezier_dragging = True
         self._update_bezier_preview()
 
-    def _bezier_move(self, view_pos: QPointF) -> None:
+    def _bezier_move(self, view_pos: QPointF, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
         self._bezier_cursor = self.mapToScene(view_pos.toPoint())
+        if not self._bezier_dragging:
+            # Show where the next node would land; while dragging out a
+            # handle the cursor is a handle position, which doesn't snap.
+            self._bezier_cursor = self.snap_scene_point(self._bezier_cursor, modifiers)
         if not self._bezier_nodes:
             return
         if self._bezier_dragging and (view_pos - self._bezier_press_pos).manhattanLength() >= _DRAG_THRESHOLD_PX:
@@ -802,6 +825,40 @@ class CanvasView(QGraphicsView):
             self.history.record("Smooth")
         return changed
 
+    # -- snapping ----------------------------------------------------------------
+
+    def snap_scene_point(
+        self, point: QPointF, modifiers=Qt.KeyboardModifier.NoModifier, exclude=(), snap_x=True, snap_y=True
+    ) -> QPointF:
+        """point pulled onto a nearby snap target (showing a guide for
+        it). Alt held = no snapping."""
+        if modifiers & Qt.KeyboardModifier.AltModifier or not self.snapper.settings.enabled:
+            self.snap_guides.clear()
+            return QPointF(point)
+        snapped, result = self.snapper.snap_point_axes(point, threshold_mm(self), snap_x, snap_y, exclude)
+        self.snap_guides.show(result.guides)
+        return snapped
+
+    def _snap_dragged_selection(self, modifiers) -> None:
+        """After Qt moved the selection during a drag, nudge it so its
+        edges/centre line up with something nearby. Qt places dragged items
+        from their positions at the press each time, so these nudges don't
+        accumulate."""
+        grabber = self.scene().mouseGrabberItem()
+        if grabber is None or not hasattr(grabber, "line_type") or not grabber.isSelected():
+            return
+        items = self.selected_shapes_bottom_to_top()
+        if not items:
+            return
+        if modifiers & Qt.KeyboardModifier.AltModifier or not self.snapper.settings.enabled:
+            self.snap_guides.clear()
+            return
+        result = self.snapper.snap_rect(group_scene_rect(items), threshold_mm(self), exclude=items)
+        if result.dx or result.dy:
+            for item in items:
+                item.moveBy(result.dx, result.dy)
+        self.snap_guides.show(result.guides)
+
     # -- pan (middle mouse button) ------------------------------------------
 
     def _start_pan(self, pos: QPointF) -> None:
@@ -818,6 +875,18 @@ class CanvasView(QGraphicsView):
     def _end_pan(self) -> None:
         self._pan_last = None
         self.viewport().unsetCursor()
+
+    # -- notifying the rulers ------------------------------------------------
+
+    def drawForeground(self, painter, rect) -> None:
+        # Every scroll, zoom and resize repaints the viewport, so this
+        # catches them all (including fitInView and scale() from anywhere).
+        super().drawForeground(painter, rect)
+        self.viewChanged.emit()
+
+    def leaveEvent(self, event) -> None:
+        self.cursorMoved.emit(None)
+        super().leaveEvent(event)
 
     # -- zoom -------------------------------------------------------------
 

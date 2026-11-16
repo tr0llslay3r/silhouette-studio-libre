@@ -34,7 +34,7 @@ class NodeEditTool:
         self.target = None
         self.model: EditablePath | None = None
         self.selected: NodeRef | None = None
-        self._drag = None  # (kind, ref, keep_smooth, last_local_pos) while dragging
+        self._drag = None  # (kind, ref, keep_smooth, anchor grab offset) while dragging
         self._outline_item = None
         self._handles_item = None
         self._anchor_markers: list = []
@@ -55,7 +55,10 @@ class NodeEditTool:
                 and self.model.is_smooth(ref)
                 and not modifiers & Qt.KeyboardModifier.AltModifier
             )
-            self._drag = (kind, ref, keep_smooth, self._to_local(view_pos))
+            # For an anchor: its offset from the mouse, so it moves with the
+            # mouse without jumping onto it. Handles go where the mouse is.
+            grab = self.model.node(ref).anchor - self._to_local(view_pos) if kind == "anchor" else None
+            self._drag = (kind, ref, keep_smooth, grab)
             self._refresh()
             return
         shape = self._shape_at(view_pos)
@@ -65,18 +68,27 @@ class NodeEditTool:
             self.selected = None
             self._refresh()
 
-    def move(self, view_pos: QPointF) -> None:
+    def move(self, view_pos: QPointF, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
         if self._drag is None:
             return
-        kind, ref, keep_smooth, last = self._drag
+        kind, ref, keep_smooth, grab = self._drag
         local = self._to_local(view_pos)
-        if local == last:
-            return
-        self._before_edit()
         if kind == "anchor":
-            self.model.move_anchor(ref, local - last)
-            self._drag = (kind, ref, keep_smooth, local)
+            # grab = anchor minus mouse at the press: the anchor would sit
+            # at mouse + grab, and that unsnapped spot is what snaps. (Not
+            # the current, possibly snapped, anchor: that would stick to a
+            # target and drift away from the mouse.)
+            wanted = local + grab
+            snapped = self.target.mapFromScene(
+                self.view.snap_scene_point(self.target.mapToScene(wanted), modifiers, exclude=[self.target])
+            )
+            anchor = self.model.node(ref).anchor
+            if snapped == anchor:
+                return
+            self._before_edit()
+            self.model.move_anchor(ref, snapped - anchor)
         else:
+            self._before_edit()
             self.model.move_handle(ref, kind, local, keep_smooth)
         self._apply()
 
