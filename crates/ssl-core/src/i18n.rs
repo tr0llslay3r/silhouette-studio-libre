@@ -33,6 +33,12 @@ pub fn tr(text: &str) -> String {
     text.to_string()
 }
 
+/// Marks text that is translated later (with `tr`), e.g. in a table of
+/// menu entries or as an undo label: lets the completeness test find it.
+pub const fn tr_noop(text: &str) -> &str {
+    text
+}
+
 /// `tr` with `{name}` placeholders filled in afterwards.
 pub fn tr_args(text: &str, args: &[(&str, &str)]) -> String {
     let mut out = tr(text);

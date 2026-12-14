@@ -178,6 +178,45 @@ pub fn text_outline(data: &TextData) -> BezPath {
     crate::geom::path::transformed(&build_text_path(&data.text, &data.style), data.transform)
 }
 
+/// A new, editable text shape: the outline of `text`, its first baseline
+/// starting at `origin` (scene mm).
+pub fn text_shape(
+    text: &str,
+    style: TextStyle,
+    origin: kurbo::Point,
+    line_type: crate::LineType,
+) -> crate::Shape {
+    let data = TextData {
+        text: text.to_string(),
+        style,
+        transform: Affine::translate(origin.to_vec2()),
+    };
+    let path = text_outline(&data);
+    crate::Shape::new(
+        crate::shape::Geometry::Text {
+            path,
+            fill_rule: crate::geom::FillRule::EvenOdd,
+            text: data,
+        },
+        line_type,
+    )
+}
+
+/// New text and style for a text shape, keeping the size changes,
+/// mirroring and rotation it was given. Returns whether anything changed.
+pub fn set_text(shape: &mut crate::Shape, new_text: &str, new_style: &TextStyle) -> bool {
+    let crate::shape::Geometry::Text { path, text, .. } = &mut shape.geometry else {
+        return false;
+    };
+    if text.text == new_text && text.style == *new_style {
+        return false;
+    }
+    text.text = new_text.to_string();
+    text.style = new_style.clone();
+    *path = text_outline(text);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

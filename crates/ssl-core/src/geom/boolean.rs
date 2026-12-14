@@ -40,10 +40,10 @@ pub enum BooleanOp {
 impl BooleanOp {
     pub fn english_label(self) -> &'static str {
         match self {
-            BooleanOp::Weld => "Weld",
-            BooleanOp::Subtract => "Subtract",
-            BooleanOp::Intersect => "Intersect",
-            BooleanOp::Exclude => "Exclude",
+            BooleanOp::Weld => crate::i18n::tr_noop("Weld"),
+            BooleanOp::Subtract => crate::i18n::tr_noop("Subtract"),
+            BooleanOp::Intersect => crate::i18n::tr_noop("Intersect"),
+            BooleanOp::Exclude => crate::i18n::tr_noop("Exclude"),
         }
     }
 

@@ -76,9 +76,9 @@ pub fn describe_media(width_mm: f64, height_mm: f64) -> String {
         return name.to_string();
     }
     let template = if width_mm <= ROLL_MAX_WIDTH_MM + SIZE_MATCH_TOLERANCE_MM {
-        "Roll · {width} × {height} mm"
+        crate::i18n::tr_noop("Roll · {width} × {height} mm")
     } else {
-        "Custom · {width} × {height} mm"
+        crate::i18n::tr_noop("Custom · {width} × {height} mm")
     };
     tr_args(
         template,

@@ -40,10 +40,10 @@ impl LineType {
     /// English label; also the undo text.
     pub fn english_label(self) -> &'static str {
         match self {
-            LineType::Cut => "Cut",
-            LineType::Score => "Score",
-            LineType::Draw => "Draw",
-            LineType::NoCut => "No cut",
+            LineType::Cut => crate::i18n::tr_noop("Cut"),
+            LineType::Score => crate::i18n::tr_noop("Score"),
+            LineType::Draw => crate::i18n::tr_noop("Draw"),
+            LineType::NoCut => crate::i18n::tr_noop("No cut"),
         }
     }
 

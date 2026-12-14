@@ -1,0 +1,22 @@
+[package]
+name = "ssl-app"
+description = "Silhouette Studio Libre: design and cut for Silhouette cutters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "silhouette-studio-libre"
+path = "src/main.rs"
+
+[dependencies]
+ssl-core = { path = "../ssl-core" }
+kurbo.workspace = true
+eframe = "0.35"
+egui = "0.35"
+rfd = "0.18"
+lyon_tessellation = "1"
+image = { version = "0.25", default-features = false }
+
+[dev-dependencies]
+regex = "1.13.2"

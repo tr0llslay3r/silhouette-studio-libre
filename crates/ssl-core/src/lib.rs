@@ -6,6 +6,7 @@ pub mod color;
 pub mod cut;
 pub mod document;
 pub mod dxf_io;
+pub mod edit;
 pub mod geom;
 pub mod i18n;
 pub mod line_type;
