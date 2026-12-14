@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/ssl-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+repository = "https://github.com/tr0llslay3r/silhouette-studio-libre"
+
+[workspace.dependencies]
+kurbo = "0.13"

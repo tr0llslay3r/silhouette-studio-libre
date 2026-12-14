@@ -1,0 +1,15 @@
+[package]
+name = "ssl-core"
+description = "Document model, geometry, file formats and cut planning for Silhouette Studio Libre (no GUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kurbo.workspace = true
+roxmltree = "0.21"
+svgtypes = "0.16"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

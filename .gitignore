@@ -14,3 +14,6 @@ packaging/arch/*/*.pkg.tar.*
 packaging/arch/*/*.tar.gz
 packaging/arch/silhouette-studio-libre/silhouette-studio-libre/
 packaging/arch/python-ezdxf-core/ezdxf/
+
+# Rust build output
+/target/
