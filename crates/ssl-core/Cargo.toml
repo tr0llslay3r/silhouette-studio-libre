@@ -6,12 +6,17 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fontdb = "0.24.0"
 i_overlay = "4"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
 kurbo.workspace = true
 roxmltree = "0.21"
+rustybuzz = "0.20.1"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 svgtypes = "0.16"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+png = "0.18.1"
 tempfile = "3"

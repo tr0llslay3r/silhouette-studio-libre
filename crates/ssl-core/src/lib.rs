@@ -3,13 +3,20 @@
 //! throughout -- what eventually gets sent to the cutter.
 
 pub mod color;
+pub mod cut;
 pub mod document;
+pub mod dxf_io;
 pub mod geom;
 pub mod i18n;
 pub mod line_type;
+pub mod materials;
 pub mod media;
 pub mod shape;
 pub mod svg_io;
+pub mod text;
+pub mod tracing;
+pub mod undo;
+pub mod user_data;
 
 pub use color::Rgba;
 pub use document::Document;
