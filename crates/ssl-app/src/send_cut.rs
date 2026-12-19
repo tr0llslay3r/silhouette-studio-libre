@@ -395,7 +395,9 @@ impl SendToCutter {
                     Status::Ready => (tr("Ready"), GREEN),
                     Status::Moving => (tr("Busy…"), AMBER),
                     Status::Unloaded => (
-                        tr("No mat loaded: put the mat in and press the cutter's load button."),
+                        tr(
+                            "No material loaded: put the mat or roll in and press the cutter's load button.",
+                        ),
                         AMBER,
                     ),
                     Status::Other(code) => {
@@ -560,12 +562,9 @@ impl SendToCutter {
             ui.add(egui::ProgressBar::new(progress.fraction()).text(text));
         } else if let Some(phase) = &self.result {
             let (text, color) = match phase {
-                JobPhase::Done => (
-                    tr("Done. Unload the mat with the cutter's load button."),
-                    GREEN,
-                ),
+                JobPhase::Done => (tr("Done."), GREEN),
                 JobPhase::Cancelled => (tr("Stopped."), AMBER),
-                JobPhase::Unloaded => (tr("The mat was unloaded: the job stopped."), RED),
+                JobPhase::Unloaded => (tr("The material was unloaded: the job stopped."), RED),
                 JobPhase::Failed(message) => (
                     tr_args("The job failed: {error}", &[("error", message)]),
                     RED,
