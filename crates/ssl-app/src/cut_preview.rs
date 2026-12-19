@@ -13,7 +13,7 @@ use ssl_core::materials::MaterialPreset;
 use ssl_core::media::Media;
 use ssl_core::{LineType, Shape};
 
-use crate::canvas::{BACKGROUND, paint_media, text_shape};
+use crate::canvas::{BACKGROUND, MatView, paint_media, text_shape};
 use crate::render::{ViewTransform, color32, stroke_polyline};
 
 pub fn line_type_color(line_type: LineType) -> Color32 {
@@ -148,10 +148,16 @@ pub struct CutPreview {
     speed: u32,
     preset: usize,
     show_markers: bool,
+    mat: MatView,
 }
 
 impl CutPreview {
-    pub fn new(document: &Document, presets: &[MaterialPreset], preset: usize) -> Self {
+    pub fn new(
+        document: &Document,
+        presets: &[MaterialPreset],
+        preset: usize,
+        mat: &MatView,
+    ) -> Self {
         let media_rect = document.media.rect();
         let plan = plan_cut(&document.shapes, Some(media_rect), Point::ZERO);
         // The media plus anything sticking out of it.
@@ -173,6 +179,7 @@ impl CutPreview {
             speed: DEFAULT_PLAYBACK_SPEED,
             preset: preset.min(presets.len().saturating_sub(1)),
             show_markers: true,
+            mat: mat.clone(),
         }
     }
 
@@ -438,7 +445,7 @@ impl CutPreview {
         };
         let painter = ui.painter_at(rect);
         let mut out = vec![EShape::rect_filled(rect, 0.0, BACKGROUND)];
-        paint_media(&mut out, &painter, &self.media, &view);
+        paint_media(&mut out, &painter, &self.media, &self.mat, &view);
         let tolerance = view.flatten_tolerance_mm();
         let dashed = (vec![4.0], vec![3.0]);
         for shape in &self.ghosts {

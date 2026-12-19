@@ -45,6 +45,18 @@ const GRID_DARK: [Color32; 3] = [
     Color32::from_rgba_premultiplied(100, 100, 100, 100),
     Color32::from_rgb(225, 225, 225),
 ];
+/// The same, faint: the grid is there but doesn't compete with the design.
+const GRID_LIGHT_SUBTLE: [Color32; 3] = [
+    Color32::from_rgb(244, 244, 244),
+    Color32::from_rgb(226, 226, 226),
+    Color32::from_rgb(195, 195, 195),
+];
+const GRID_DARK_SUBTLE: [Color32; 3] = [
+    Color32::from_rgba_premultiplied(22, 22, 22, 22),
+    Color32::from_rgba_premultiplied(45, 45, 45, 45),
+    Color32::from_rgb(130, 130, 130),
+];
+const CUT_BORDER_COLOR: Color32 = Color32::from_rgb(220, 40, 40);
 const GRID_STEP_MM: f64 = 10.0;
 const GRID_MAJOR_EVERY: i64 = 5;
 const GUIDE_COLOR: Color32 = Color32::from_rgb(230, 40, 160);
@@ -235,6 +247,7 @@ pub struct Canvas {
     pub options: ToolOptions,
     pub snap: SnapSettings,
     pub show_rulers: bool,
+    pub mat: MatView,
     /// Scene point (mm) at the canvas area's top-left corner.
     scroll: Vec2,
     pixels_per_mm: f64,
@@ -261,6 +274,7 @@ impl Default for Canvas {
             options: ToolOptions::default(),
             snap: SnapSettings::default(),
             show_rulers: true,
+            mat: MatView::default(),
             scroll: Vec2::ZERO,
             pixels_per_mm: 2.0,
             fit_pending: true,
@@ -380,7 +394,7 @@ impl Canvas {
         let painter = ui.painter_at(area);
         let mut shapes = Vec::new();
         shapes.push(EShape::rect_filled(area, 0.0, BACKGROUND));
-        paint_media(&mut shapes, &painter, &editor.document.media, &view);
+        paint_media(&mut shapes, &painter, &editor.document.media, &self.mat, &view);
         self.cache
             .paint(&mut shapes, &editor.document.shapes, &view);
         self.cache.prune();
@@ -1468,11 +1482,85 @@ fn is_degenerate(shape: &Shape) -> bool {
     }
 }
 
-/// The media: shadow, material color, centimetre grid with labels, title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridStyle {
+    Off,
+    Subtle,
+    Normal,
+}
+
+impl GridStyle {
+    fn key(self) -> &'static str {
+        match self {
+            GridStyle::Off => "off",
+            GridStyle::Subtle => "subtle",
+            GridStyle::Normal => "normal",
+        }
+    }
+}
+
+/// How the media is drawn: grid, its labels, the cut border. Kept in the
+/// settings, not in the project.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatView {
+    pub grid: GridStyle,
+    pub labels: bool,
+    pub cut_border: bool,
+    /// The cut border's distance from the media's edges.
+    pub cut_margin_mm: f64,
+}
+
+pub const CUT_MARGIN_RANGE_MM: std::ops::RangeInclusive<f64> = 0.0..=30.0;
+
+impl Default for MatView {
+    fn default() -> Self {
+        MatView {
+            grid: GridStyle::Normal,
+            labels: true,
+            cut_border: true,
+            cut_margin_mm: 5.0,
+        }
+    }
+}
+
+impl MatView {
+    pub fn load(settings: &ssl_core::user_data::Settings) -> Self {
+        let mut view = MatView::default();
+        if let Some(value) = settings.get("mat_grid").and_then(|v| v.as_str().map(String::from)) {
+            for style in [GridStyle::Off, GridStyle::Subtle, GridStyle::Normal] {
+                if style.key() == value {
+                    view.grid = style;
+                }
+            }
+        }
+        if let Some(value) = settings.get("mat_labels").and_then(|v| v.as_bool()) {
+            view.labels = value;
+        }
+        if let Some(value) = settings.get("cut_border").and_then(|v| v.as_bool()) {
+            view.cut_border = value;
+        }
+        if let Some(value) = settings.get("cut_margin_mm").and_then(|v| v.as_f64()) {
+            view.cut_margin_mm = value.clamp(*CUT_MARGIN_RANGE_MM.start(), *CUT_MARGIN_RANGE_MM.end());
+        }
+        view
+    }
+
+    pub fn save(&self, settings: &ssl_core::user_data::Settings) {
+        // A view preference isn't worth bothering the user about.
+        let _ = settings.set("mat_grid", serde_json::json!(self.grid.key()));
+        let _ = settings.set("mat_labels", serde_json::json!(self.labels));
+        let _ = settings.set("cut_border", serde_json::json!(self.cut_border));
+        let _ = settings.set("cut_margin_mm", serde_json::json!(self.cut_margin_mm));
+    }
+}
+
+/// The media: shadow, material color, centimetre grid with labels, title,
+/// cut border.
 pub fn paint_media(
     out: &mut Vec<EShape>,
     painter: &egui::Painter,
     media: &ssl_core::media::Media,
+    style: &MatView,
     view: &ViewTransform,
 ) {
     let rect = media.rect();
@@ -1485,14 +1573,17 @@ pub fn paint_media(
         color32(media.material_color),
     ));
 
-    let [minor, major, label] = if media.material_color.is_dark() {
-        GRID_DARK
-    } else {
-        GRID_LIGHT
+    let dark = media.material_color.is_dark();
+    let [minor, major, label] = match (style.grid, dark) {
+        (GridStyle::Normal, true) => GRID_DARK,
+        (GridStyle::Normal, false) => GRID_LIGHT,
+        (_, true) => GRID_DARK_SUBTLE,
+        (_, false) => GRID_LIGHT_SUBTLE,
     };
+    let show_grid = style.grid != GridStyle::Off;
     // Labels are 7 pt text in the scene, as before: they zoom with it.
     let font_px = (9.3 * view.pixels_per_mm) as f32;
-    let show_labels = font_px >= 6.0;
+    let show_labels = style.labels && font_px >= 6.0;
     let font = FontId::proportional(font_px.min(200.0));
     let columns = (rect.width() / GRID_STEP_MM).floor() as i64;
     let skip_minor = GRID_STEP_MM * view.pixels_per_mm < 4.0;
@@ -1503,13 +1594,15 @@ pub fn paint_media(
             continue;
         }
         let color = if is_major { major } else { minor };
-        out.push(EShape::line_segment(
-            [
-                view.to_screen(Point::new(x, 0.0)),
-                view.to_screen(Point::new(x, rect.height())),
-            ],
-            Stroke::new(1.0, color),
-        ));
+        if show_grid {
+            out.push(EShape::line_segment(
+                [
+                    view.to_screen(Point::new(x, 0.0)),
+                    view.to_screen(Point::new(x, rect.height())),
+                ],
+                Stroke::new(1.0, color),
+            ));
+        }
         if is_major && i > 0 && show_labels {
             out.push(text_shape(
                 painter,
@@ -1529,13 +1622,15 @@ pub fn paint_media(
             continue;
         }
         let color = if is_major { major } else { minor };
-        out.push(EShape::line_segment(
-            [
-                view.to_screen(Point::new(0.0, y)),
-                view.to_screen(Point::new(rect.width(), y)),
-            ],
-            Stroke::new(1.0, color),
-        ));
+        if show_grid {
+            out.push(EShape::line_segment(
+                [
+                    view.to_screen(Point::new(0.0, y)),
+                    view.to_screen(Point::new(rect.width(), y)),
+                ],
+                Stroke::new(1.0, color),
+            ));
+        }
         if is_major && i > 0 && show_labels {
             out.push(text_shape(
                 painter,
@@ -1564,6 +1659,15 @@ pub fn paint_media(
             media.title(),
             font,
             label,
+        ));
+    }
+    let margin = style.cut_margin_mm;
+    if style.cut_border && margin > 0.0 && rect.width() > 2.0 * margin && rect.height() > 2.0 * margin {
+        out.push(EShape::rect_stroke(
+            view.rect_to_screen(rect.inset(-margin)),
+            0.0,
+            Stroke::new(1.0, CUT_BORDER_COLOR),
+            egui::StrokeKind::Middle,
         ));
     }
     out.push(EShape::rect_stroke(

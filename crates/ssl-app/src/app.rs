@@ -31,7 +31,7 @@ use ssl_core::user_data::{
 };
 use ssl_core::{LineType, Shape};
 
-use crate::canvas::{Canvas, CanvasRequest, Tool};
+use crate::canvas::{CUT_MARGIN_RANGE_MM, Canvas, CanvasRequest, GridStyle, MatView, Tool};
 use crate::cut_preview::CutPreview;
 use crate::dialogs::{
     self, ImportImageDialog, OffsetDialog, Outcome, RotateDialog, SmoothDialog, TextDialog,
@@ -141,6 +141,7 @@ impl App {
             title: String::new(),
             copied_text: None,
         };
+        app.canvas.mat = MatView::load(&app.settings);
         if let Some(path) = open {
             app.open_from_command_line(&path);
         }
@@ -805,6 +806,7 @@ impl App {
             &self.editor.document,
             &self.presets,
             self.active_preset,
+            &self.canvas.mat,
         ))));
     }
 
@@ -931,6 +933,31 @@ impl App {
             });
             ui.menu_button(tr("View"), |ui| {
                 ui.checkbox(&mut self.canvas.show_rulers, tr("Rulers"));
+                let before = self.canvas.mat.clone();
+                let mat = &mut self.canvas.mat;
+                ui.menu_button(tr("Mat Grid"), |ui| {
+                    ui.radio_value(&mut mat.grid, GridStyle::Normal, tr("Normal"));
+                    ui.radio_value(&mut mat.grid, GridStyle::Subtle, tr("Subtle"));
+                    ui.radio_value(&mut mat.grid, GridStyle::Off, tr("Off"));
+                });
+                ui.checkbox(&mut mat.labels, tr("Mat Labels"))
+                    .on_hover_text(tr("The centimetre numbers and the mat's name"));
+                ui.checkbox(&mut mat.cut_border, tr("Cut Border"))
+                    .on_hover_text(tr("A red line this far inside the mat/roll edges: keep the design within it to be safe"));
+                ui.add_enabled_ui(mat.cut_border, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Cut border margin:"));
+                        ui.add(
+                            egui::DragValue::new(&mut mat.cut_margin_mm)
+                                .range(CUT_MARGIN_RANGE_MM)
+                                .speed(0.5)
+                                .suffix(" mm"),
+                        );
+                    });
+                });
+                if self.canvas.mat != before {
+                    self.canvas.mat.save(&self.settings);
+                }
                 ui.separator();
                 ui.checkbox(&mut self.canvas.snap.objects, tr("Snap to Objects & Media"))
                     .on_hover_text(tr("Line up with the edges and centres of other shapes and of the mat/roll (hold Alt to not snap)"));
