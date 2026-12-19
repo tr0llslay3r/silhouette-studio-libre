@@ -1,5 +1,5 @@
-# Builds the committed state of this very checkout -- the repository is
-# private, so there's no public tarball to point at.
+# Builds the committed state of this very checkout, so local changes can
+# be packaged before they are pushed.
 #
 #   makepkg -si
 pkgname=silhouette-studio-libre
