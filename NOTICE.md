@@ -16,3 +16,9 @@ Image tracing (`silhouette_studio_libre/canvas/tracing.py`) uses
 [`potracer`](https://github.com/tatarize/potrace) (GPLv2+), a pure-Python port of
 Peter Selinger's [potrace](https://potrace.sourceforge.net/) bitmap tracing
 algorithm, as a library dependency.
+
+In the Rust app, the cutter protocol (`crates/ssl-core/src/device/`) follows the same
+`inkscape-silhouette` code; image tracing links the system's potrace library
+(GPL-2.0+); and the `.studio3` reader (`crates/ssl-core/src/studio3.rs`) follows the
+reverse-engineered format description of
+[`studio3svg`](https://github.com/zaydmulani09/studio3svg) (MIT).
