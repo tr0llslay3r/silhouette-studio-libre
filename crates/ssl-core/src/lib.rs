@@ -4,6 +4,7 @@
 
 pub mod color;
 pub mod cut;
+pub mod device;
 pub mod document;
 pub mod dxf_io;
 pub mod edit;

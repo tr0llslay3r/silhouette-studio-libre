@@ -7,6 +7,7 @@ mod cut_preview;
 mod dialogs;
 mod render;
 mod rulers;
+mod send_cut;
 
 use std::path::PathBuf;
 

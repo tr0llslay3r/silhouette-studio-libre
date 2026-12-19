@@ -36,6 +36,7 @@ use crate::dialogs::{
     self, ImportImageDialog, OffsetDialog, Outcome, RotateDialog, SmoothDialog, TextDialog,
 };
 use crate::render::color32;
+use crate::send_cut::SendToCutter;
 
 /// How often unsaved work is copied for crash recovery.
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(60);
@@ -64,6 +65,7 @@ enum Dialog {
     Rotate(RotateDialog),
     ImportImage(Box<ImportImageDialog>),
     CutPreview(Box<CutPreview>),
+    SendToCutter(Box<SendToCutter>),
     SaveChanges(Pending),
     Recovery(RecoveryEntry),
     Message {
@@ -759,6 +761,15 @@ impl App {
         ))));
     }
 
+    fn open_send_to_cutter(&mut self, ctx: &egui::Context) {
+        self.dialog = Some(Dialog::SendToCutter(Box::new(SendToCutter::new(
+            ctx,
+            &self.editor.document,
+            &self.presets,
+            self.active_preset,
+        ))));
+    }
+
     fn menu_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let item =
@@ -906,6 +917,13 @@ impl App {
                     .on_hover_text(tr("Play back the cut: order, direction and travel of the blade, with an estimated time"));
                 if preview.clicked() {
                     self.open_cut_preview();
+                }
+                let send = ui
+                    .button(tr("Send to Cutter..."))
+                    .on_hover_text(tr("Cut, score and draw the design on the connected Silhouette"));
+                if send.clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.open_send_to_cutter(&ctx);
                 }
             });
         });
@@ -1470,6 +1488,7 @@ impl App {
                 }
             },
             Dialog::CutPreview(preview) => preview.show(ctx, &self.presets),
+            Dialog::SendToCutter(dialog) => dialog.show(ctx, &self.presets),
             Dialog::SaveChanges(pending) => {
                 let choices = [tr("Save"), tr("Discard"), tr("Cancel")];
                 match dialogs::question(

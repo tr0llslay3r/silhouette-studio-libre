@@ -8,3 +8,8 @@
 SUBSYSTEM=="usb", ATTR{idVendor}=="0b4d", TAG+="uaccess"
 # Cameo 5 Alpha
 SUBSYSTEM=="usb", ATTR{idVendor}=="3844", TAG+="uaccess"
+
+# The kernel's usblp driver presents the cutter as /dev/usb/lpN, which is
+# what Silhouette Studio Libre talks to; give the same access to that node.
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", ATTRS{idVendor}=="0b4d", TAG+="uaccess"
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", ATTRS{idVendor}=="3844", TAG+="uaccess"
