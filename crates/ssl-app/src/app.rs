@@ -22,6 +22,7 @@ use ssl_core::media::{
     ROLL_MAX_WIDTH_MM,
 };
 use ssl_core::shape::{Geometry, ShapeId};
+use ssl_core::studio3::read_studio3;
 use ssl_core::svg_io::{load_svg, parse_svg, save_svg, to_svg_string};
 use ssl_core::tracing::{MAX_TRACE_SIDE_PX, TraceOptions, image_size_mm, load_image, trace_image};
 use ssl_core::user_data::{
@@ -234,7 +235,15 @@ impl App {
             Pending::Open => {
                 let picked = rfd::FileDialog::new()
                     .set_title(tr("Open project"))
+                    .add_filter(
+                        tr("Projects (*.svg, *.studio3)"),
+                        &["svg", "SVG", "studio3", "STUDIO3"],
+                    )
                     .add_filter(tr("SVG files (*.svg)"), &["svg", "SVG"])
+                    .add_filter(
+                        tr("Silhouette Studio files (*.studio3)"),
+                        &["studio3", "STUDIO3"],
+                    )
                     .pick_file();
                 if let Some(path) = picked {
                     self.open_project_file(&path);
@@ -250,6 +259,9 @@ impl App {
     }
 
     fn open_project_file(&mut self, path: &Path) -> bool {
+        if extension(path) == "studio3" {
+            return self.open_studio3_file(path);
+        }
         match load_svg(path) {
             Ok(document) => {
                 self.load_document(document);
@@ -269,6 +281,41 @@ impl App {
                 false
             }
         }
+    }
+
+    /// A Silhouette Studio file becomes a new, unsaved project: it is never
+    /// written back (saving makes an SVG). Only the outlines and the page
+    /// size can be read; everything becomes a cut line.
+    fn open_studio3_file(&mut self, path: &Path) -> bool {
+        let drawing = match read_studio3(path) {
+            Ok(drawing) => drawing,
+            Err(error) => {
+                self.show_message(
+                    tr("Open project"),
+                    tr_args(
+                        "Could not open {file}:\n{error}",
+                        &[("file", &file_name(path)), ("error", &error.to_string())],
+                    ),
+                );
+                return false;
+            }
+        };
+        let document = drawing.to_document(&self.editor.document.media);
+        let count = document.shapes.len();
+        self.load_document(document);
+        self.file_path = None;
+        self.mark_saved();
+        // Unsaved until saved as SVG.
+        self.restored_unsaved = true;
+        self.recent.add(path);
+        self.show_status(
+            tr_args(
+                "Opened {file}: {count} shapes, all as cut lines (colors, line types and cut settings aren't read). Save it as SVG to keep it.",
+                &[("file", &file_name(path)), ("count", &count.to_string())],
+            ),
+            STATUS_LONG,
+        );
+        true
     }
 
     fn load_document(&mut self, document: Document) {
@@ -364,7 +411,7 @@ impl App {
     /// DXF drawings and images are imported.
     fn open_from_command_line(&mut self, path: &Path) {
         match extension(path).as_str() {
-            "svg" => {
+            "svg" | "studio3" => {
                 self.open_project_file(path);
             }
             "dxf" => {

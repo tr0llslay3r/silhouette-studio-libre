@@ -14,6 +14,7 @@ pub mod line_type;
 pub mod materials;
 pub mod media;
 pub mod shape;
+pub mod studio3;
 pub mod svg_io;
 pub mod text;
 pub mod tracing;
