@@ -22,6 +22,7 @@ depends=(
   'potrace'        # contour tracing of imported images
 )
 makedepends=('cargo' 'git')
+checkdepends=('ttf-dejavu')   # the text tests need a font
 optdepends=('xdg-desktop-portal: open and save dialogs')
 install=silhouette-studio-libre.install
 source=("${pkgname}::git+file://${startdir%/packaging/arch/${pkgname}}")

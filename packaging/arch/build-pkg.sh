@@ -18,7 +18,7 @@ docker run --rm \
   -v "$repo:/repo:ro" -v "$out:/out" -v "$out/.cache:/cache" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   archlinux:base-devel sh -euc '
-    pacman -Syu --noconfirm --needed -q git rust potrace \
+    pacman -Syu --noconfirm --needed -q git rust potrace ttf-dejavu \
       libglvnd libxkbcommon wayland libx11 libxcursor libxi libxrandr >/dev/null
     useradd -m builder
     mkdir -p /cache/cargo && chown -R builder /cache/cargo
@@ -32,6 +32,8 @@ docker run --rm \
       CARGO_HOME=/cache/cargo PKGDEST=/home/builder/pkgs makepkg --noconfirm
     "
     cp /home/builder/pkgs/*.pkg.tar.zst /out/
+    (cd /home/builder/pkgs && ls *.pkg.tar.zst) > /out/.built
     chown -R "$HOST_UID:$HOST_GID" /out /cache
-    ls /home/builder/pkgs/*.pkg.tar.zst | sed "s|^/home/builder/pkgs/|/out/|"
-  ' | sed "s|^/out/|$out/|"
+  '
+# The container lists what it built (a pipe here would hide its exit code).
+sed "s|^|$out/|" "$out/.built"

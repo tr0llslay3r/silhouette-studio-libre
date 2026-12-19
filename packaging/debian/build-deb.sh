@@ -94,7 +94,8 @@ EOF
     cp -a "$pkg/usr/." "/tmp/tar/$tarname/"
     tar -C /tmp/tar --owner=0 --group=0 -czf "/out/$tarname.tar.gz" "$tarname"
 
+    printf "%s\n" "$name" "$tarname.tar.gz" > /out/.built
     chown -R "$HOST_UID:$HOST_GID" /out
-    echo "/out/$name"
-    echo "/out/$tarname.tar.gz"
-  ' | sed "s|^/out/|$out/|"
+  '
+# The container lists what it built (a pipe here would hide its exit code).
+sed "s|^|$out/|" "$out/.built"

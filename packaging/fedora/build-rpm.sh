@@ -30,10 +30,12 @@ docker run --rm \
     top=/tmp/rpmbuild
     mkdir -p "$top/SOURCES"
     cp /work/silhouette-studio-libre.tar.gz "$top/SOURCES/"
-    CARGO_HOME=/cache/cargo rpmbuild -bb --quiet \
+    CARGO_HOME=/cache/cargo rpmbuild -bb \
       --define "_topdir $top" --define "ssl_version $VERSION" \
       /work/silhouette-studio-libre.spec
     cp "$top"/RPMS/*/*.rpm /out/
+    (cd "$top"/RPMS/* && ls *.rpm) > /out/.built
     chown -R "$HOST_UID:$HOST_GID" /out /cache
-    ls "$top"/RPMS/*/*.rpm | sed "s|^.*/|/out/|"
-  ' | sed "s|^/out/|$out/|"
+  '
+# The container lists what it built (a pipe here would hide its exit code).
+sed "s|^|$out/|" "$out/.built"
