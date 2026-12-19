@@ -2,11 +2,12 @@
 # Builds a .deb of the committed state of this checkout, inside a Debian
 # container (docker), so the binary only needs the C library of that
 # release: built on bookworm (Debian 12), it also runs on trixie (13) and
-# later.
+# later. Next to it, a .tar.gz of the same files, for other distributions.
 #
 #   packaging/debian/build-deb.sh [OUTPUT_DIR] [DEBIAN_RELEASE]
 #
 # Defaults: OUTPUT_DIR=packaging/debian/out, DEBIAN_RELEASE=bookworm.
+# The version comes from packaging/version.sh.
 # The cargo download cache is kept in OUTPUT_DIR/.cache between runs.
 set -eu
 
@@ -19,12 +20,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git -C "$repo" archive --format=tar HEAD | tar -x -C "$work"
 
-version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$repo/Cargo.toml")
-revision="$(git -C "$repo" rev-list --count HEAD).$(git -C "$repo" rev-parse --short HEAD)"
+version=$("$repo/packaging/version.sh" deb)
 
 docker run --rm \
   -v "$work:/src" -v "$out:/out" -v "$out/.cache:/cache" \
-  -e VERSION="$version" -e REVISION="$revision" \
+  -e VERSION="$version" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "debian:$release" sh -euc '
     export DEBIAN_FRONTEND=noninteractive
@@ -61,7 +61,7 @@ docker run --rm \
     size=$(du -sk "$pkg" | cut -f1)
     cat > "$pkg/DEBIAN/control" <<EOF
 Package: silhouette-studio-libre
-Version: $VERSION+r$REVISION
+Version: $VERSION
 Architecture: $arch
 Maintainer: Silhouette Studio Libre <noreply@localhost>
 Installed-Size: $size
@@ -85,8 +85,16 @@ if [ "$1" = configure ] && command -v udevadm >/dev/null; then
 fi
 EOF
     chmod 755 "$pkg/DEBIAN/postinst"
-    name="silhouette-studio-libre_${VERSION}+r${REVISION}_${arch}.deb"
+    name="silhouette-studio-libre_${VERSION}_${arch}.deb"
     dpkg-deb --root-owner-group --build "$pkg" "/out/$name" >/dev/null
+
+    # The same files as a tarball, laid out like /usr.
+    tarname="silhouette-studio-libre-${VERSION}-linux-$(uname -m)"
+    mkdir -p "/tmp/tar/$tarname"
+    cp -a "$pkg/usr/." "/tmp/tar/$tarname/"
+    tar -C /tmp/tar --owner=0 --group=0 -czf "/out/$tarname.tar.gz" "$tarname"
+
     chown -R "$HOST_UID:$HOST_GID" /out
     echo "/out/$name"
+    echo "/out/$tarname.tar.gz"
   ' | sed "s|^/out/|$out/|"

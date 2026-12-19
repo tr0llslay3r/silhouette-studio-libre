@@ -1,0 +1,100 @@
+# Builds and tests the packages for every push and pull request; a tag
+# v<version> (matching Cargo.toml) also publishes them as a GitHub release.
+#
+# To release: set the version in Cargo.toml, commit, then
+#   git tag v1.2.3 && git push origin main v1.2.3
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian / Ubuntu (.deb, .tar.gz)
+            id: debian
+            script: packaging/debian/build-deb.sh
+          - name: Arch Linux (.pkg.tar.zst)
+            id: arch
+            script: packaging/arch/build-pkg.sh
+          - name: Fedora (.rpm)
+            id: fedora
+            script: packaging/fedora/build-rpm.sh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version counts commits and reads tags
+
+      - name: Version
+        run: echo "Building $(packaging/version.sh)"
+
+      - uses: actions/cache@v4
+        with:
+          path: out/.cache
+          key: ${{ matrix.id }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.id }}-
+
+      - name: Build and test
+        run: ${{ matrix.script }} out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.id }}
+          path: |
+            out/*.deb
+            out/*.tar.gz
+            out/*.pkg.tar.zst
+            out/*.rpm
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Install
+
+          | Distribution | File | Install |
+          |---|---|---|
+          | Debian 12+, Ubuntu 24.04+ | `.deb` | `sudo apt install ./silhouette-studio-libre_*.deb` |
+          | Arch Linux, CachyOS, Manjaro | `.pkg.tar.zst` | `sudo pacman -U silhouette-studio-libre-*.pkg.tar.zst` |
+          | Fedora | `.rpm` | `sudo dnf install ./silhouette-studio-libre-*.rpm` |
+          | Others (glibc 2.36+, needs potrace) | `.tar.gz` | unpack; copy `bin/` and `share/` into `/usr/local/`, `lib/udev/rules.d/*` into `/etc/udev/rules.d/` |
+
+          Replug the cutter once after installing, so the udev rule takes effect.
+          EOF
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "Silhouette Studio Libre ${TAG#v}" \
+            --notes-file notes.md --generate-notes --verify-tag

@@ -3,7 +3,7 @@
 #
 #   makepkg -si
 pkgname=silhouette-studio-libre
-pkgver=0.1.0.r44.5efdedf
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Local-only, native Linux cutting-design app for the Silhouette Cameo 4"
 arch=('x86_64')
@@ -26,13 +26,11 @@ optdepends=('xdg-desktop-portal: open and save dialogs')
 install=silhouette-studio-libre.install
 source=("${pkgname}::git+file://${startdir%/packaging/arch/${pkgname}}")
 sha256sums=('SKIP')
-options=('!lto')
+options=('!lto' '!debug')
 
 pkgver() {
   cd "$pkgname"
-  local version
-  version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-  printf "%s.r%s.%s" "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  packaging/version.sh arch
 }
 
 prepare() {

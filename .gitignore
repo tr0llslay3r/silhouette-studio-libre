@@ -20,3 +20,6 @@ packaging/arch/python-ezdxf-core/ezdxf/
 
 # Debian package build output
 packaging/debian/out/
+packaging/arch/out/
+packaging/fedora/out/
+/out/
