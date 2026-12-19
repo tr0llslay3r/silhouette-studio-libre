@@ -17,3 +17,6 @@ packaging/arch/python-ezdxf-core/ezdxf/
 
 # Rust build output
 /target/
+
+# Debian package build output
+packaging/debian/out/
