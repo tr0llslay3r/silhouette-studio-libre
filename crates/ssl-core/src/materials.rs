@@ -44,8 +44,13 @@ impl MaterialPreset {
     }
 }
 
+/// The presets a new installation starts with. Poli-Flex Turbo and Oracal
+/// 751C use the Silhouette settings their dealer (plotterfolie.de) lists;
+/// the flex film is cut mirrored.
 pub fn builtin_defaults() -> Vec<MaterialPreset> {
     vec![
+        MaterialPreset::new("Poli-Flex Turbo (Flex)", 2, 9, 8, 1),
+        MaterialPreset::new("Oracal 751C (Vinyl)", 1, 5, 2, 1),
         MaterialPreset::new("Cardstock (light)", 2, 8, 8, 1),
         MaterialPreset::new("Cardstock (heavy)", 4, 15, 5, 1),
         MaterialPreset::new("Vinyl", 1, 6, 10, 1),
