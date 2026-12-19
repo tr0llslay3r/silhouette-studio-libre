@@ -1,54 +1,70 @@
 # Builds the committed state of this very checkout -- the repository is
 # private, so there's no public tarball to point at.
 #
-#   paru -S python-svgelements                        # AUR dependency
-#   (cd ../python-ezdxf-core && makepkg -si)          # lean ezdxf, see its PKGBUILD
-#   (cd ../python-potracer && makepkg -si)            # not packaged anywhere
 #   makepkg -si
 pkgname=silhouette-studio-libre
-pkgver=0.1.0
+pkgver=0.1.0.r44.5efdedf
 pkgrel=1
 pkgdesc="Local-only, native Linux cutting-design app for the Silhouette Cameo 4"
-arch=('any')
+arch=('x86_64')
 url="https://github.com/tr0llslay3r/silhouette-studio-libre"
 license=('GPL-2.0-only')
 depends=(
-  'python'
-  'pyside6'
-  'python-numpy'
-  'python-pyusb'
-  'python-svgelements'  # AUR
-  'python-ezdxf'        # ../python-ezdxf-core provides it
-  'python-potracer'     # ../python-potracer
+  'gcc-libs'
+  'glibc'
+  'libglvnd'       # OpenGL, loaded at run time
+  'libxkbcommon'
+  'wayland'
+  'libx11'         # X11 sessions
+  'libxcursor'
+  'libxi'
+  'libxrandr'
+  'potrace'        # contour tracing of imported images
 )
-makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
-checkdepends=('python-pytest')
+makedepends=('cargo' 'git')
+optdepends=('xdg-desktop-portal: open and save dialogs')
 install=silhouette-studio-libre.install
 source=("${pkgname}::git+file://${startdir%/packaging/arch/${pkgname}}")
 sha256sums=('SKIP')
+options=('!lto')
 
 pkgver() {
   cd "$pkgname"
   local version
-  version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+  version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
   printf "%s.r%s.%s" "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
   cd "$pkgname"
-  python -m build --wheel --no-isolation
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # Keep build paths out of the binary.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+  cargo build --frozen --release -p ssl-app
 }
 
 check() {
   cd "$pkgname"
-  # The app writes its material presets under $HOME; keep the test run
-  # out of the real one.
-  HOME="$srcdir/test-home" QT_QPA_PLATFORM=offscreen python -m pytest tests -q
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # The app keeps presets and settings under $HOME; keep the test run out
+  # of the real one, but keep cargo and rustup where they are.
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+  export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  HOME="$srcdir/test-home" cargo test --frozen --workspace
 }
 
 package() {
   cd "$pkgname"
-  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm755 target/release/silhouette-studio-libre \
+    "$pkgdir/usr/bin/silhouette-studio-libre"
   install -Dm644 packaging/linux/silhouette-studio-libre.desktop \
     "$pkgdir/usr/share/applications/silhouette-studio-libre.desktop"
   install -Dm644 silhouette_studio_libre/resources/icon.svg \
