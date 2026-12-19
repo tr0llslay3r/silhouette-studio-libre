@@ -1,10 +1,3 @@
-__pycache__/
-*.pyc
-.venv/
-venv/
-*.egg-info/
-build/
-dist/
 .DS_Store
 
 # makepkg build artifacts
@@ -13,7 +6,6 @@ packaging/arch/*/pkg/
 packaging/arch/*/*.pkg.tar.*
 packaging/arch/*/*.tar.gz
 packaging/arch/silhouette-studio-libre/silhouette-studio-libre/
-packaging/arch/python-ezdxf-core/ezdxf/
 
 # Rust build output
 /target/

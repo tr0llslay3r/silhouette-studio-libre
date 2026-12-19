@@ -65,7 +65,7 @@ package() {
     "$pkgdir/usr/bin/silhouette-studio-libre"
   install -Dm644 packaging/linux/silhouette-studio-libre.desktop \
     "$pkgdir/usr/share/applications/silhouette-studio-libre.desktop"
-  install -Dm644 silhouette_studio_libre/resources/icon.svg \
+  install -Dm644 packaging/linux/silhouette-studio-libre.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/silhouette-studio-libre.svg"
   install -Dm644 packaging/linux/70-silhouette-cutters.rules \
     "$pkgdir/usr/lib/udev/rules.d/70-silhouette-cutters.rules"

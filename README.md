@@ -46,23 +46,34 @@ cutters speak, so others may work, but haven't been tried.
 
 ## Install
 
-### Arch / CachyOS
+Download the package for your distribution from the
+[latest release](https://github.com/tr0llslay3r/silhouette-studio-libre/releases/latest):
+
+| Distribution | File | Install |
+|---|---|---|
+| Debian 12+, Ubuntu 24.04+ | `.deb` | `sudo apt install ./silhouette-studio-libre_*.deb` |
+| Arch Linux, CachyOS, Manjaro | `.pkg.tar.zst` | `sudo pacman -U silhouette-studio-libre-*.pkg.tar.zst` |
+| Fedora | `.rpm` | `sudo dnf install ./silhouette-studio-libre-*.rpm` |
+| Others (glibc 2.36+, needs potrace) | `.tar.gz` | unpack; copy `bin/` and `share/` into `/usr/local/`, `lib/udev/rules.d/*` into `/etc/udev/rules.d/` |
+
+### Building the packages yourself
+
+Each format builds in a container of its distribution (needs docker), from the
+committed state of the checkout; the packages land in `packaging/*/out/`:
+
+```sh
+packaging/debian/build-deb.sh     # .deb and .tar.gz
+packaging/arch/build-pkg.sh       # .pkg.tar.zst
+packaging/fedora/build-rpm.sh     # .rpm
+```
+
+On Arch itself, without docker:
 
 ```sh
 (cd packaging/arch/silhouette-studio-libre && makepkg -si)   # builds the committed state of this checkout
 ```
 
-### Debian / Ubuntu
-
-```sh
-packaging/debian/build-deb.sh        # needs docker; writes the .deb to packaging/debian/out/
-sudo apt install ./packaging/debian/out/silhouette-studio-libre_*.deb
-```
-
-The package is built in a Debian 12 container, so it also installs on Debian 13 and
-Ubuntu 24.04 and later.
-
-Both install the `silhouette-studio-libre` command, a start-menu entry with icon
+The packages install the `silhouette-studio-libre` command, a start-menu entry with icon
 ("Open with" works for `.svg` projects, `.dxf` drawings and images) and a udev rule so
 the cutter can be used without root. Replug the cutter once after installing.
 
@@ -89,8 +100,18 @@ Useful for hardware work:
 Interface texts are English in the code; German translations live in
 `crates/ssl-core/i18n/de.toml`. A test makes sure every text has one.
 
-The earlier Python/Qt version is still in `silhouette_studio_libre/`; the Rust app
-reads and writes the same project, settings and materials files.
+### Releases
+
+Every push builds and tests all packages on GitHub Actions (downloadable from the
+run). To publish a release, set the version in `Cargo.toml`, commit, and push a
+matching tag:
+
+```sh
+git tag v1.1.0 && git push origin main v1.1.0
+```
+
+The tag must match `Cargo.toml`, or the build fails. Builds between releases are
+versioned after the last one, e.g. `1.0.0+r52.abc1234` (see `packaging/version.sh`).
 
 ## Device support
 

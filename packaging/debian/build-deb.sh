@@ -48,7 +48,7 @@ docker run --rm \
     install -Dm755 "$CARGO_TARGET_DIR/release/silhouette-studio-libre" "$pkg/usr/bin/silhouette-studio-libre"
     strip "$pkg/usr/bin/silhouette-studio-libre"
     install -Dm644 packaging/linux/silhouette-studio-libre.desktop "$pkg/usr/share/applications/silhouette-studio-libre.desktop"
-    install -Dm644 silhouette_studio_libre/resources/icon.svg "$pkg/usr/share/icons/hicolor/scalable/apps/silhouette-studio-libre.svg"
+    install -Dm644 packaging/linux/silhouette-studio-libre.svg "$pkg/usr/share/icons/hicolor/scalable/apps/silhouette-studio-libre.svg"
     install -Dm644 packaging/linux/70-silhouette-cutters.rules "$pkg/usr/lib/udev/rules.d/70-silhouette-cutters.rules"
     install -Dm644 NOTICE.md "$pkg/usr/share/doc/silhouette-studio-libre/NOTICE.md"
     install -Dm644 LICENSE "$pkg/usr/share/doc/silhouette-studio-libre/copyright"

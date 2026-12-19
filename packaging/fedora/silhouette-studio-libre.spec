@@ -50,7 +50,7 @@ HOME=$PWD/test-home cargo test --locked --workspace -q
 %install
 install -Dm755 target/release/silhouette-studio-libre %{buildroot}%{_bindir}/silhouette-studio-libre
 install -Dm644 packaging/linux/silhouette-studio-libre.desktop %{buildroot}%{_datadir}/applications/silhouette-studio-libre.desktop
-install -Dm644 silhouette_studio_libre/resources/icon.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/silhouette-studio-libre.svg
+install -Dm644 packaging/linux/silhouette-studio-libre.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/silhouette-studio-libre.svg
 install -Dm644 packaging/linux/70-silhouette-cutters.rules %{buildroot}%{_udevrulesdir}/70-silhouette-cutters.rules
 
 %post
